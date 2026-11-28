@@ -57,7 +57,7 @@ The aggregate enforcement change is **critical**. Keeping this first record
 non-executable does not lower the eventual assurance-gate risk. Scope is private
 Gnostoa-self preparation and its independent CI consumer, not the public CLI, #308
 writer leases, reviewer qualification, secret migration or a workflow engine.
-VF0 remains the mandatory #15 child before Issue #318 (historical post-#315 sequencing; superseded by Decision 0114 for active lane ordering).
+Active delivery selection and lane ordering come from provider `roadmap:now` state and the current roadmap projection (Decision 0016); historical post-#315 / Issue #318 ordering was historical context rather than an active lane rule superseded by Decision 0114.
 
 ## Decision
 
@@ -320,8 +320,10 @@ and admission relation, not trust the preparer's snapshot.
 
 *(Historical note: the PR #319 bootstrap-preparation approval and post-#315
 sequencing below are historical records from the earlier monolithic attempt;
-current delivery sequencing is governed by
-[Decision 0114](0114-admit-one-bounded-bootstrap-for-preparation-workspace-work-trees.md).)*
+active delivery selection and lane ordering come from provider `roadmap:now`
+state and the current roadmap projection (Decision 0016), while
+[Decision 0114](0114-admit-one-bounded-bootstrap-for-preparation-workspace-work-trees.md)
+only admits a bounded 48h `core.worktree` bootstrap in `tools/candidate_prepare.py`.)*
 
 The owner historically [approved the bounded bootstrap-preparation method](https://github.com/ktogias/gnostoa/pull/319#issuecomment-5823426881)
 proposed in [5822958067](https://github.com/ktogias/gnostoa/pull/319#issuecomment-5822958067).
@@ -355,7 +357,7 @@ they are not silently upgraded to verification-first receipts.
 
 The owner historically selected [bounded inactive component integration](https://github.com/ktogias/gnostoa/issues/15#issuecomment-5880532347)
 after the [exact-head dependency review](https://github.com/ktogias/gnostoa/pull/319#issuecomment-5879777030).
-In the current sliced delivery under Decision 0114, that disposition maps to
+In the current sliced delivery under Decision 0016 / provider `roadmap:now` selection, that disposition maps to
 prospective S2a/S2b private relation and execution components, their in-scope
 corrections, verification, review and protected source integration when
 exact-candidate reviews and required checks permit it. It does not admit broad

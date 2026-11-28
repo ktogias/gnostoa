@@ -136,7 +136,7 @@ independent proof of test semantic sufficiency.
 5. **Critical acceptance and activation:** reconcile every map row with actual
    candidate/evidence, collect task-to-code and map-reconciliation reviews, obtain
    the exact integration effect, and verify a real integrated producer/consumer
-   round trip. Only then consider VF0 closure and advancement to Issue #318.
+   round trip. Only then consider VF0 closure; active delivery selection and lane ordering remain governed by provider `roadmap:now` state and Decision 0016.
 
 No independent stage may claim the overall gate is active. Artifact availability,
 test/oracle adequacy, actual admission and isolation are material proof obligations,
