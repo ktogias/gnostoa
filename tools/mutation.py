@@ -165,10 +165,10 @@ def _python_spans(text: str, find: str) -> tuple[list[tuple[int, int]], bool] | 
     def span(first: ast.AST, last: ast.AST) -> tuple[int, int]:
         # A definition starts at its first decorator, at the definition's own column.
         decorators = getattr(first, "decorator_list", None)
-        line = decorators[0].lineno if decorators else first.lineno  # type: ignore[attr-defined]  # ast.AST base lacks lineno
+        line = decorators[0].lineno if decorators else first.lineno  # type: ignore[attr-defined]  # -- ast.AST base lacks lineno
         return (
-            _offset(lines, starts, line, first.col_offset),  # type: ignore[attr-defined]  # ast.AST base lacks col_offset
-            _offset(lines, starts, last.end_lineno, last.end_col_offset),  # type: ignore[attr-defined]  # ast.AST base lacks end_lineno/end_col_offset
+            _offset(lines, starts, line, first.col_offset),  # type: ignore[attr-defined]  # -- ast.AST base lacks col_offset
+            _offset(lines, starts, last.end_lineno, last.end_col_offset),  # type: ignore[attr-defined]  # -- ast.AST base lacks end_lineno/end_col_offset
         )
 
     body = snippet.body
@@ -272,7 +272,7 @@ def apply(text: str, find: str, replace: str, *, python: bool) -> str:
     # The matched line's own ending, since a file may mix them (Codex on #374).
     ending = _LINE_END.search(text, start) or _LINE_END.search(text)
     eol = ending.group() if ending else "\n"
-    indent = re.match(r"[ \t]*", text[line_start:start]).group()  # type: ignore[union-attr]  # [ \t]* always matches at start of string
+    indent = re.match(r"[ \t]*", text[line_start:start]).group()  # type: ignore[union-attr]  # -- [ \t]* always matches at start of string
     lines = textwrap.dedent(replace).strip("\n").splitlines()
     if statements and not lines:
         lines = ["pass"]
@@ -326,7 +326,7 @@ def _mutated(root: Path, mutant: Mutant) -> str | Outcome:
     try:
         mutated = apply(text, mutant.find, mutant.replace, python=mutant.python)
     except AnchorError as exc:
-        return Outcome(mutant.name, exc.status, mutant.path)
+        return Outcome(mutant.name, exc.status, f"{mutant.path}: {exc}")
     broken = _compiles(mutated, mutant.path) if mutant.python else None
     if broken:
         return Outcome(mutant.name, "INVALID", broken)
@@ -357,13 +357,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="only check every anchor")
     args = parser.parse_args(argv)
     if not args.check:
-        print("mutants: --check is required in slice 1")
+        print("ERROR: mutants: --check is required in slice 1", file=sys.stderr)
         return 2
     try:
         table = load_table(args.table)
         problems = check(args.root, table)
-    except ValueError as exc:  # a KnowledgeFormatError, or a bad --root
-        print(f"mutants: {exc}")
+    except (
+        ValueError
+    ) as exc:  # a KnowledgeFormatError (subclass of ValueError), or a bad --root
+        print(f"ERROR: mutants: {exc}", file=sys.stderr)
         return 2
     for problem in problems:
         print(problem)

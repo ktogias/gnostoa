@@ -323,6 +323,24 @@ class CommandTests(unittest.TestCase):
             ]
             self.assertEqual(2, mutation.main(arguments))
 
+    def test_check_refuses_symlinked_mutant_path(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            base = pathlib.Path(scratch)
+            outside = base / "outside"
+            outside.mkdir()
+            (outside / "m.py").write_text("x = 1\n", encoding="utf-8")
+            root = base / "repo"
+            root.mkdir()
+            (root / "pkg").symlink_to(outside)
+            table = mutation.load_table(
+                _table(
+                    base,
+                    "  - name: link\n    path: pkg/m.py\n    find: '1'\n    replace: '2'\n",
+                )
+            )
+            problems = mutation.check(root, table)
+            self.assertEqual(["link: REFUSED (pkg is a symbolic link)"], problems)
+
 
 class AnchorShapeTests(unittest.TestCase):
     def test_a_multi_line_replacement_in_an_inline_suite_is_refused(self) -> None:
