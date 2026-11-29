@@ -126,7 +126,9 @@ def run_isolated_git(
         process.kill()
         process.wait()
         if drained.outcome == "deadline":
-            raise subprocess.TimeoutExpired(cmd, timeout, output=stdout, stderr=stderr)
+            raise subprocess.TimeoutExpired(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit -- an exception value, no process is started
+                cmd, timeout, output=stdout, stderr=stderr
+            )
         raise RuntimeError(f"isolated git execution failed: {drained.outcome}")
 
     returncode = drained.returncode if drained.returncode is not None else 1
@@ -135,12 +137,12 @@ def run_isolated_git(
             returncode, cmd, output=stdout, stderr=stderr
         )
     if text:
-        return subprocess.CompletedProcess(
+        return subprocess.CompletedProcess(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit -- a result value, no process is started
             cmd,
             returncode,
             stdout=stdout_bytes.decode("utf-8", errors="replace"),
             stderr=stderr_bytes.decode("utf-8", errors="replace"),
         )
-    return subprocess.CompletedProcess(
+    return subprocess.CompletedProcess(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit -- a result value, no process is started
         cmd, returncode, stdout=stdout_bytes, stderr=stderr_bytes
     )
