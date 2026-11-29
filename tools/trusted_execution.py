@@ -133,7 +133,7 @@ def run_isolated_git(
 
     returncode = drained.returncode if drained.returncode is not None else 1
     if check and returncode != 0:
-        raise subprocess.CalledProcessError(
+        raise subprocess.CalledProcessError(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit -- an exception value, no process is started
             returncode, cmd, output=stdout, stderr=stderr
         )
     if text:
