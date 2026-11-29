@@ -82,7 +82,7 @@ def run_isolated_git(
 ) -> subprocess.CompletedProcess[str] | subprocess.CompletedProcess[bytes]:
     """Execute git from TRUSTED_PATH with an isolated Git environment and bounded drain."""
     cmd = [git_executable(), *args]
-    process = subprocess.Popen(  # nosec B603 -- cmd[0] is resolved via TRUSTED_PATH; env is isolated_git_env
+    process = subprocess.Popen(  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit -- cmd[0] is resolved via TRUSTED_PATH; env is isolated_git_env
         cmd,
         cwd=cwd,
         env=isolated_git_env(extra=extra_env),
