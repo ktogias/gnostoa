@@ -129,9 +129,7 @@ class ExactSourceTreeTests(_DiagnosticFixture):
                     self.assertEqual(
                         "", self._git("status", "--porcelain", "--untracked-files=no")
                     )
-                    inventory = self._read(
-                        self.collect(self.root, self.output, profile=_COMPLEXITY_ONLY)
-                    )
+                    inventory = self._read(self.collect(self.root, self.output))
                     self.assertEqual(
                         [], self._complexity(inventory, self._extra_line())
                     )
@@ -317,9 +315,7 @@ class ExactSourceTreeTests(_DiagnosticFixture):
             with self.subTest(code):
                 failing = self._then(owner.observed_tree, owner.ExactTreeError(code))
                 with patch.object(owner, "observed_tree", side_effect=failing):
-                    inventory = self._read(
-                        self.collect(self.root, self.output, profile=_COMPLEXITY_ONLY)
-                    )
+                    inventory = self._read(self.collect(self.root, self.output))
                 self.assertEqual("NOT_STAGED", inventory["source"]["tree_binding"])
                 self.assertIn(
                     "the staged source could not be observed again",
@@ -1313,9 +1309,7 @@ class SelectedSourceContractTests(_DiagnosticFixture):
             return answer
 
         with patch.object(self.module, "_diagnostic_git", side_effect=moving):
-            inventory = self._read(
-                self.collect(self.root, self.output, profile=_COMPLEXITY_ONLY)
-            )
+            inventory = self._read(self.collect(self.root, self.output))
         self.assertTrue(moved)
         self.assertEqual(first, inventory["source"]["revision"])
         self.assertEqual(
