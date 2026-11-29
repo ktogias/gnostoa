@@ -309,14 +309,17 @@ class ProgressOwnerTests(unittest.TestCase):
                     "QUIESCENT", evidence=(p.Citation("source-A", "digest-A", 20.0),)
                 ),
             )
-        quiescent_eval = replace(evaluation, closed_targets=(evaluation.scope,))
+        quiescent_eval = replace(
+            evaluation,
+            closed_targets=(evaluation.scope,) if evaluation.scope is not None else (),
+        )
         p.validate_result(
             quiescent_eval,
             p.Result("QUIESCENT", evidence=(p.Citation("source-A", "digest-A", 20.0),)),
         )
         gated_eval = replace(
             quiescent_eval,
-            gates=(p.Gate(p.Ref("issue", "1"), "WAIT", 1.0),),
+            gates=(p.Gate("issue-1", "WAIT", True),),
         )
         with self.assertRaisesRegex(p.ProgressError, "quiescence"):
             p.validate_result(
@@ -348,8 +351,6 @@ class ProgressOwnerTests(unittest.TestCase):
         tree = ast.parse(source)
         allowed = {
             "__future__",
-            "hashlib",
-            "json",
             "collections.abc",
             "dataclasses",
             "datetime",

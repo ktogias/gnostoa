@@ -170,10 +170,7 @@ def request_budget(
         return "IDENTITY_CAP"
     day = datetime.fromtimestamp(now, UTC).date()
     used = sum(
-        is_finite(r.at)
-        and not r.carried
-        and r.at <= now + max_jitter_seconds
-        and datetime.fromtimestamp(min(r.at, now), UTC).date() == day
+        not r.carried and datetime.fromtimestamp(min(r.at, now), UTC).date() == day
         for r in all_requests
     )
     return "DAILY_CAP" if used >= daily_cap else None
@@ -394,13 +391,15 @@ def _validate_refresh(result: Result, covered: bool) -> None:
 
 def _validate_quiescent(evaluation: Evaluation, result: Result, covered: bool) -> None:
     cited = _cited(evaluation, result)
-    open_targets = any(t not in evaluation.closed_targets for t in evaluation.targets)
+    open_targets = any(
+        t is not None and t not in evaluation.closed_targets for t in evaluation.targets
+    )
     if (
         not result.valid_shape
         or cited is None
         or not covered
         or open_targets
-        or bool(evaluation.gates)
+        or any(g.waiting for g in evaluation.gates)
         or not any(r.ref == evaluation.scope for r in cited)
     ):
         raise ProgressError("quiescence")
