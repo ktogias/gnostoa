@@ -619,10 +619,10 @@ class ProgressOwnerTests(unittest.TestCase):
         )
         self.assertIsNone(p.request_budget((), foreign_carried, now, daily_cap=2))
 
-    def test_read_changed_detects_observed_at_only_change(self) -> None:
+    def test_source_changes_detects_observed_at_only_change(self) -> None:
         before = p.Read(
             "issue",
-            "ref-1",
+            None,
             "sha256:aaa",
             observed_at="2026-11-29T00:00:00Z",
             current=True,
@@ -630,13 +630,15 @@ class ProgressOwnerTests(unittest.TestCase):
         )
         after = p.Read(
             "issue",
-            "ref-1",
+            None,
             "sha256:aaa",
             observed_at="2026-11-29T01:00:00Z",
             current=True,
             complete=True,
         )
-        self.assertTrue(p._read_changed(before, after))
+        self.assertEqual(
+            p.source_changes((before,), (after,)), ("REPAIR_PENDING", "issue")
+        )
 
 
 if __name__ == "__main__":

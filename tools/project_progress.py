@@ -54,18 +54,28 @@ def _already_held(source: Source, held: Sequence[Source]) -> bool:
     return any(s.generation == source.generation for s in held)
 
 
+def _same_generation(left: Source, right: Source) -> bool:
+    return (left.generation is None and right.generation is None) or (
+        left.generation is not None and left.generation == right.generation
+    )
+
+
+def _held_category_needs_refresh(
+    source: Source, same_category: Sequence[Source]
+) -> bool:
+    return any(
+        s.fingerprint != source.fingerprint
+        and _same_generation(source, s)
+        and _newer(source.observed, s.observed) is None
+        for s in same_category
+    )
+
+
 def _category_update(source: Source, held: Sequence[Source]) -> bool | None:
     """True replaces the held category, False keeps it, None needs a refresh."""
     same_category = [s for s in held if s.category == source.category]
     if _already_held(source, same_category):
-        for s in same_category:
-            if s.fingerprint != source.fingerprint and (
-                (source.generation is None and s.generation is None)
-                or (source.generation is not None and s.generation == source.generation)
-            ):
-                if _newer(source.observed, s.observed) is None:
-                    return None
-        return False
+        return None if _held_category_needs_refresh(source, same_category) else False
     if source.observed is None:
         return None
     comparisons = [_newer(source.observed, s.observed) for s in same_category]
