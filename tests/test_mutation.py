@@ -7,10 +7,12 @@ broke their anchors silently. These tests define the owner that replaces them.
 from __future__ import annotations
 
 import ast
+import os
 import pathlib
 import tempfile
 import textwrap
 import unittest
+from pathlib import Path
 
 import yaml
 
@@ -486,6 +488,68 @@ class ReindentTests(unittest.TestCase):
         mutated = mutation.apply(source, "notify(user)", "", python=True)
         self.assertEqual("pass\n", mutated)
         self.assertIsNotNone(ast.parse(mutated))
+
+    def test_symlink_directory_outside_root_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            outside = Path(tmp) / "outside"
+            root.mkdir()
+            outside.mkdir()
+            (outside / "m.py").write_text("x = 1\n", encoding="utf-8")
+            (root / "pkg").symlink_to(outside, target_is_directory=True)
+            table_path = root / "mutants.yaml"
+            table_path.write_text(
+                "id: link-table\n"
+                "tests:\n"
+                "  - tests.test_m\n"
+                "mutants:\n"
+                "  - name: link\n"
+                "    path: pkg/m.py\n"
+                "    find: 'x = 1'\n"
+                "    replace: 'x = 2'\n",
+                encoding="utf-8",
+            )
+            outcomes = mutation.check(root, mutation.load_table(table_path))
+            self.assertEqual(["link: REFUSED (pkg is a symbolic link)"], outcomes)
+
+    def test_parenthesized_multiline_decorator_matches(self) -> None:
+        source = "@(\n    cache\n)\ndef f():\n    return 1\n"
+        mutated = mutation.apply(
+            source,
+            "@cache\ndef f():\n    return 1",
+            "def f():\n    return 2",
+            python=True,
+        )
+        self.assertEqual("def f():\n    return 2\n", mutated)
+
+    def test_statement_replacement_ending_in_comment_before_semicolon_is_invalid(
+        self,
+    ) -> None:
+        source = "a = 1; kept = 9\n"
+        with self.assertRaises(mutation.AnchorError) as ctx:
+            mutation.apply(source, "a = 1", "a = 2 # mutant", python=True)
+        self.assertEqual("INVALID", ctx.exception.status)
+
+    def test_fifo_target_is_not_read(self) -> None:
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("mkfifo unavailable")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            os.mkfifo(root / "pipe.py")
+            table_path = root / "mutants.yaml"
+            table_path.write_text(
+                "id: link-table\n"
+                "tests:\n"
+                "  - tests.test_m\n"
+                "mutants:\n"
+                "  - name: fifo\n"
+                "    path: pipe.py\n"
+                "    find: 'x = 1'\n"
+                "    replace: 'x = 2'\n",
+                encoding="utf-8",
+            )
+            outcomes = mutation.check(root, mutation.load_table(table_path))
+            self.assertTrue(outcomes[0].startswith("fifo: NOT FOUND"), outcomes)
 
 
 if __name__ == "__main__":

@@ -20,6 +20,7 @@ import argparse
 import ast
 import io
 import re
+import stat
 import sys
 import textwrap
 from collections.abc import Callable
@@ -141,7 +142,9 @@ def _mutant(item: object, where: str, refuse: Refuse) -> Mutant:
 def _offset(lines: list[str], starts: list[int], lineno: int, column: int) -> int:
     """The character offset of an AST position: its column counts UTF-8 bytes."""
     line = lines[lineno - 1]
-    return starts[lineno - 1] + len(line.encode("utf-8")[:column].decode("utf-8"))
+    return starts[lineno - 1] + len(
+        line.encode("utf-8")[:column].decode("utf-8", errors="ignore")
+    )
 
 
 def _python_spans(text: str, find: str) -> tuple[list[tuple[int, int]], bool] | None:
@@ -164,11 +167,22 @@ def _python_spans(text: str, find: str) -> tuple[list[tuple[int, int]], bool] | 
         starts.append(starts[-1] + len(line))
 
     def span(first: ast.AST, last: ast.AST) -> tuple[int, int]:
-        # A definition starts at its first decorator, at the definition's own column.
+        # A definition starts at its first `@` decorator marker, even if parenthesized.
         decorators = getattr(first, "decorator_list", None)
-        line = decorators[0].lineno if decorators else first.lineno  # type: ignore[attr-defined]  # -- ast.AST base lacks lineno
+        if decorators:
+            dec_offset = _offset(
+                lines, starts, decorators[0].lineno, decorators[0].col_offset
+            )
+            at_offset = text.rfind("@", 0, dec_offset)
+            start = (
+                at_offset
+                if at_offset != -1
+                else _offset(lines, starts, first.lineno, first.col_offset)  # type: ignore[attr-defined]  # -- ast.AST base lacks lineno/col_offset
+            )
+        else:
+            start = _offset(lines, starts, first.lineno, first.col_offset)  # type: ignore[attr-defined]  # -- ast.AST base lacks lineno/col_offset
         return (
-            _offset(lines, starts, line, first.col_offset),  # type: ignore[attr-defined]  # -- ast.AST base lacks col_offset
+            start,
             _offset(lines, starts, last.end_lineno, last.end_col_offset),  # type: ignore[attr-defined]  # -- ast.AST base lacks end_lineno/end_col_offset
         )
 
@@ -294,7 +308,7 @@ def _format_replacement(
     ending = _LINE_END.search(text, start) or _LINE_END.search(text)
     eol = ending.group() if ending else "\n"
     indent = re.match(r"[ \t]*", text[line_start:start]).group()  # type: ignore[union-attr]  # -- [ \t]* always matches at start of string
-    lines = textwrap.dedent(replace).strip("\n").splitlines()
+    lines = textwrap.dedent(replace).strip("\r\n").splitlines()
     if statements and not lines:
         lines = ["pass"]
     # A statement after other code on its line, as in `if flag: x = 1`, has no
@@ -321,6 +335,13 @@ def apply(text: str, find: str, replace: str, *, python: bool) -> str:
     replacement = _format_replacement(
         text, start, replace, statements=statements, parenthesize=parenthesize
     )
+    if statements and "#" in replacement.splitlines()[-1]:
+        tail = text[end:].lstrip(" \t")
+        if tail and tail[0] not in "\r\n":
+            raise AnchorError(
+                "INVALID",
+                "a replacement ending in a comment cannot precede another statement on the same line",
+            )
     return text[:start] + replacement + text[end:]
 
 
@@ -350,9 +371,14 @@ def _mutated(root: Path, mutant: Mutant) -> str | Outcome:
     if linked is not None:
         return Outcome(mutant.name, "REFUSED", f"{linked} is a symbolic link")
     try:
+        target = root / mutant.path
+        if not stat.S_ISREG(target.stat().st_mode):
+            return Outcome(
+                mutant.name, _NOT_FOUND, f"{mutant.path} is not a regular file"
+            )
         # Line endings are kept as they are: a test may read the bytes (CodeAnt on
         # #374).
-        with (root / mutant.path).open(encoding="utf-8", newline="") as handle:
+        with target.open(encoding="utf-8", newline="") as handle:
             text = handle.read()
     except UnicodeDecodeError as exc:
         # Tables name UTF-8 files; another encoding is reported, not raised (CodeAnt
