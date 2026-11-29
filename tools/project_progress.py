@@ -72,8 +72,10 @@ def _category_update(source: Source, held: Sequence[Source]) -> bool | None:
 
 def _duplicate(source: Source, held: Sequence[Source]) -> bool:
     return any(
-        (source.key and s.key == source.key and s.category == source.category)
-        or s.fingerprint == source.fingerprint
+        s.category == source.category
+        and (
+            (source.key and s.key == source.key) or s.fingerprint == source.fingerprint
+        )
         for s in held
     )
 
@@ -138,8 +140,12 @@ class RequestStamp:
 def migrate_requests(
     previous: Sequence[RequestStamp], current: Sequence[RequestStamp]
 ) -> tuple[RequestStamp, ...]:
-    carried = (RequestStamp(r.key, r.at, True) for r in previous)
-    return tuple(sorted((*carried, *current), key=lambda r: r.at))
+    by_key: dict[str, RequestStamp] = {
+        r.key: RequestStamp(r.key, r.at, True) for r in previous
+    }
+    for r in current:
+        by_key[r.key] = r
+    return tuple(sorted(by_key.values(), key=lambda r: r.at))
 
 
 def request_budget(
@@ -168,11 +174,14 @@ def request_budget(
 
     if sum(virtual_age(r.at) < window_seconds for r in identity) >= per_identity:
         return "IDENTITY_CAP"
-    day = datetime.fromtimestamp(now, UTC).date()
-    used = sum(
-        not r.carried and datetime.fromtimestamp(min(r.at, now), UTC).date() == day
-        for r in all_requests
-    )
+    try:
+        day = datetime.fromtimestamp(now, UTC).date()
+        used = sum(
+            not r.carried and datetime.fromtimestamp(min(r.at, now), UTC).date() == day
+            for r in all_requests
+        )
+    except (OverflowError, OSError, ValueError):
+        return "TIME_MONOTONICITY_HOLD"
     return "DAILY_CAP" if used >= daily_cap else None
 
 

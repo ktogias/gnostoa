@@ -459,6 +459,20 @@ class ProgressOwnerTests(unittest.TestCase):
                     resume_key="gate-1",
                 ),
             )
+        mismatched_owner_eval = replace(
+            closed_gate_eval,
+            gates=(p.Gate("gate-1", waiting=True, owner="owner-B"),),
+        )
+        with self.assertRaises(p.ProgressError):
+            p.validate_result(
+                mismatched_owner_eval,
+                p.Result(
+                    "WAITING",
+                    owner="owner-A",
+                    reason="waiting on gate",
+                    resume_key="gate-1",
+                ),
+            )
 
     def test_gate_resume_decision_and_source_modes(self) -> None:
         ref = Ref("ticket", "opaque-A")
@@ -529,6 +543,43 @@ class ProgressOwnerTests(unittest.TestCase):
                 p.ResumeFact(ref, "rev-1", "mat-2", 120.0, 110.0, 4, "source", True),
                 now=120.0,
             )
+        )
+
+    def test_review_thread_edge_cases(self) -> None:
+        # Cross-category same fingerprint does not suppress addition
+        cat_a = p.Source(
+            "cat-a", "k1", "fp-shared", generation="g1", observed=(0, 10.0)
+        )
+        cat_b = p.Source(
+            "cat-b",
+            "k2",
+            "fp-shared",
+            generation="g2",
+            observed=(0, 10.0),
+            replaces_category=True,
+        )
+        merged, added, refresh = p.merge_sources((cat_a,), (cat_b,))
+        self.assertTrue(added)
+        self.assertFalse(refresh)
+        self.assertEqual(len(merged), 2)
+
+        # migrate_requests deduplicates by key, preferring current
+        migrated = p.migrate_requests(
+            (p.RequestStamp("k1", 10.0), p.RequestStamp("k2", 20.0)),
+            (p.RequestStamp("k2", 30.0),),
+        )
+        self.assertEqual(
+            migrated,
+            (
+                p.RequestStamp("k1", 10.0, carried=True),
+                p.RequestStamp("k2", 30.0, carried=False),
+            ),
+        )
+
+        # Finite timestamp outside datetime range returns TIME_MONOTONICITY_HOLD
+        self.assertEqual(
+            p.request_budget((), (), 1e20),
+            "TIME_MONOTONICITY_HOLD",
         )
 
 
