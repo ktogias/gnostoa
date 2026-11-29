@@ -7,13 +7,12 @@ identities are opaque; adapters authenticate and normalize observations.
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from tools.agent_review_model import Ref
+from tools.review_model import canonical_digest
 
 Observation = float | int | str | None
 ObservationOrder = tuple[str, int] | None
@@ -29,7 +28,7 @@ class Source:
     observed: ObservationOrder = None
 
 
-def newer(candidate: ObservationOrder, held: ObservationOrder) -> bool | None:
+def _newer(candidate: ObservationOrder, held: ObservationOrder) -> bool | None:
     """Compare acquirer order, returning None when the observations are incomparable."""
     if candidate is None or held is None or candidate[0] != held[0]:
         return None
@@ -40,8 +39,10 @@ def scope_identity(scope: Ref, origin: str | None = None) -> str:
     """Keep bound identity independent of attempts and unresolved origins distinct."""
     value: dict[str, str | None] = {"kind": scope.kind, "ref": scope.id or None}
     if not scope.id:
+        if not origin or not origin.strip():
+            raise ProgressError("unresolved_origin")
         value["origin"] = origin
-    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+    return canonical_digest(value)
 
 
 def _already_held(source: Source, held: Sequence[Source]) -> bool:
@@ -59,12 +60,12 @@ def _category_update(source: Source, held: Sequence[Source]) -> bool | None:
         return False
     if source.observed is None:
         return None
-    comparisons = [newer(source.observed, s.observed) for s in held]
+    comparisons = [_newer(source.observed, s.observed) for s in held]
     if any(comparison is None for comparison in comparisons):
         return None
     if all(comparisons):
         return True
-    if all(newer(s.observed, source.observed) is True for s in held):
+    if all(_newer(s.observed, source.observed) is True for s in held):
         return False
     return None
 
@@ -83,7 +84,7 @@ def _advance(source: Source, held: Sequence[Source]) -> list[Source]:
         replace(s, observed=source.observed, fingerprint=source.fingerprint)
         if s.category == source.category
         and _already_held(source, [s])
-        and newer(source.observed, s.observed) is True
+        and _newer(source.observed, s.observed) is True
         else s
         for s in held
     ]
@@ -101,7 +102,10 @@ def merge_sources(
                 source, [s for s in result if s.category == source.category]
             )
             if update is False:
-                result = _advance(source, result)
+                advanced = _advance(source, result)
+                if advanced != result:
+                    result = advanced
+                    added = True
                 continue
             if update is None:
                 refresh = True
@@ -154,7 +158,7 @@ def request_budget(
 
     if not is_finite(now):
         return "TIME_MONOTONICITY_HOLD"
-    for r in identity:
+    for r in (*identity, *all_requests):
         if not is_finite(r.at) or r.at > now + max_jitter_seconds:
             return "TIME_MONOTONICITY_HOLD"
 
@@ -390,10 +394,13 @@ def _validate_refresh(result: Result, covered: bool) -> None:
 
 def _validate_quiescent(evaluation: Evaluation, result: Result, covered: bool) -> None:
     cited = _cited(evaluation, result)
+    open_targets = any(t not in evaluation.closed_targets for t in evaluation.targets)
     if (
         not result.valid_shape
         or cited is None
         or not covered
+        or open_targets
+        or bool(evaluation.gates)
         or not any(r.ref == evaluation.scope for r in cited)
     ):
         raise ProgressError("quiescence")
@@ -418,6 +425,12 @@ def source_changes(
     captured: Sequence[Read], fresh: Sequence[Read]
 ) -> tuple[str, str] | None:
     current = {r.pointer: r for r in fresh}
+    captured_pointers = {r.pointer for r in captured}
+    for fresh_read in fresh:
+        if fresh_read.pointer not in captured_pointers:
+            if not fresh_read.current or not fresh_read.complete:
+                return "SOURCE_PENDING", fresh_read.pointer
+            return "REPAIR_PENDING", fresh_read.pointer
     for before in captured:
         after = current.get(before.pointer)
         if (

@@ -125,7 +125,7 @@ class ProgressOwnerTests(unittest.TestCase):
         carried = tuple(p.RequestStamp(str(n), now - n, True) for n in (1, 2, 3))
         self.assertIsNone(p.request_budget((), carried, now, daily_cap=1))
 
-    def test_future_dated_stamps_do_not_count_in_the_rolling_window(self) -> None:
+    def test_future_dated_stamps_hold_request_budget(self) -> None:
         now = 1_800_000_000.0
         past = (p.RequestStamp("a", now - 1), p.RequestStamp("b", now - 2))
         future = p.RequestStamp("c", now + 60)
@@ -139,22 +139,25 @@ class ProgressOwnerTests(unittest.TestCase):
             "TIME_MONOTONICITY_HOLD",
         )
 
-    def test_future_stamp_in_other_identity_does_not_hold_request_budget(
+    def test_future_stamp_in_other_identity_holds_request_budget(
         self,
     ) -> None:
         now = 1_800_000_000.0
         future = (p.RequestStamp("a", now + 60),)
-        self.assertIsNone(p.request_budget((), future, now, daily_cap=2))
+        self.assertEqual(
+            p.request_budget((), future, now, daily_cap=2), "TIME_MONOTONICITY_HOLD"
+        )
         past = (p.RequestStamp("b", now - 60),)
         self.assertEqual(p.request_budget((), past, now, daily_cap=1), "DAILY_CAP")
 
-    def test_far_future_stamp_in_other_identity_does_not_hold_store(
+    def test_far_future_stamp_in_other_identity_holds_store(
         self,
     ) -> None:
         now = 1_800_000_000.0
         future = (p.RequestStamp("a", now + 86400 * 365),)
-        self.assertIsNone(p.request_budget((), future, now, daily_cap=2))
-        self.assertIsNone(p.request_budget((), future, now, daily_cap=1))
+        self.assertEqual(
+            p.request_budget((), future, now, daily_cap=2), "TIME_MONOTONICITY_HOLD"
+        )
 
     def test_characterization_jitter_stamps_count_toward_identity_cap_and_skew_holds(
         self,
@@ -299,10 +302,29 @@ class ProgressOwnerTests(unittest.TestCase):
         p.validate_result(
             evaluation, p.Result("REFRESH", reason="another source", need=("other",))
         )
+        with self.assertRaisesRegex(p.ProgressError, "quiescence"):
+            p.validate_result(
+                evaluation,
+                p.Result(
+                    "QUIESCENT", evidence=(p.Citation("source-A", "digest-A", 20.0),)
+                ),
+            )
+        quiescent_eval = replace(evaluation, closed_targets=(evaluation.scope,))
         p.validate_result(
-            evaluation,
+            quiescent_eval,
             p.Result("QUIESCENT", evidence=(p.Citation("source-A", "digest-A", 20.0),)),
         )
+        gated_eval = replace(
+            quiescent_eval,
+            gates=(p.Gate(p.Ref("issue", "1"), "WAIT", 1.0),),
+        )
+        with self.assertRaisesRegex(p.ProgressError, "quiescence"):
+            p.validate_result(
+                gated_eval,
+                p.Result(
+                    "QUIESCENT", evidence=(p.Citation("source-A", "digest-A", 20.0),)
+                ),
+            )
 
     def test_changed_or_missing_egress_source_cannot_reuse_the_plan(self) -> None:
         before = self.evaluation().reads[0]
@@ -314,6 +336,10 @@ class ProgressOwnerTests(unittest.TestCase):
         difference = p.source_changes((before,), (changed,))
         assert difference is not None
         self.assertEqual(difference[0], "REPAIR_PENDING")
+        added_read = p.Read("source-B", before.ref, "new-digest", 30.0, True, True)
+        added = p.source_changes((before,), (before, added_read))
+        assert added is not None
+        self.assertEqual(added, ("REPAIR_PENDING", "source-B"))
 
     def test_core_has_no_host_provider_or_executor_dependencies(self) -> None:
         source = (
@@ -328,6 +354,7 @@ class ProgressOwnerTests(unittest.TestCase):
             "dataclasses",
             "datetime",
             "tools.agent_review_model",
+            "tools.review_model",
         }
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -344,10 +371,10 @@ class ProgressOwnerTests(unittest.TestCase):
             p.Source("scope", "k", "fp-1", "gen-1", True, ("acq", 1)),
             p.Source("other", "o", "fp-o", "gen-o", False, ("acq", 1)),
         )
-        # Same generation, newer observation order: updates observed & fingerprint, added=False
+        # Same generation, newer observation order: updates observed & fingerprint, added=True
         newer_same_gen = p.Source("scope", "k", "fp-2", "gen-1", True, ("acq", 2))
         merged, added, refresh = p.merge_sources(held, (newer_same_gen,))
-        self.assertFalse(added)
+        self.assertTrue(added)
         self.assertFalse(refresh)
         self.assertEqual(merged[0].observed, ("acq", 2))
         self.assertEqual(merged[0].fingerprint, "fp-2")
