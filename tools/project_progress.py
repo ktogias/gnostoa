@@ -392,7 +392,7 @@ def _validate_refresh(result: Result, covered: bool) -> None:
 def _validate_quiescent(evaluation: Evaluation, result: Result, covered: bool) -> None:
     cited = _cited(evaluation, result)
     open_targets = any(
-        t is not None and t not in evaluation.closed_targets for t in evaluation.targets
+        t is None or t not in evaluation.closed_targets for t in evaluation.targets
     )
     if (
         not result.valid_shape
@@ -443,9 +443,8 @@ def source_changes(
             return kind, fresh_read.pointer
     for before in captured:
         after = current.get(before.pointer)
-        if not _read_ready(before) or not _read_ready(after):
+        if after is None or not _read_ready(before) or not _read_ready(after):
             return "SOURCE_PENDING", before.pointer
-        assert after is not None
         if _read_changed(before, after):
             return "REPAIR_PENDING", before.pointer
     return None
