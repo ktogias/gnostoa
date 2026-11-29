@@ -160,11 +160,11 @@ def run_isolated_git(
             returncode, cmd, output=stdout, stderr=stderr
         )
     if text:
-        assert isinstance(stdout, str) and isinstance(stderr, str)
+        stdout_text = stdout_bytes.decode("utf-8", errors="replace")
+        stderr_text = stderr_bytes.decode("utf-8", errors="replace")
         return subprocess.CompletedProcess(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit -- a result value, no process is started
-            cmd, returncode, stdout=stdout, stderr=stderr
+            cmd, returncode, stdout=stdout_text, stderr=stderr_text
         )
-    assert isinstance(stdout, bytes) and isinstance(stderr, bytes)
     return subprocess.CompletedProcess(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit -- a result value, no process is started
-        cmd, returncode, stdout=stdout, stderr=stderr
+        cmd, returncode, stdout=stdout_bytes, stderr=stderr_bytes
     )
