@@ -106,8 +106,12 @@ class IsolatedGitEnvTests(unittest.TestCase):
             repo.mkdir()
             run_isolated_git(["init"], cwd=repo)
             marker = Path(tmpdir) / "pwned"
+            import shlex
+
             helper = Path(tmpdir) / "helper.sh"
-            helper.write_text(f"#!/bin/sh\ntouch {marker}\n", encoding="utf-8")
+            helper.write_text(
+                f"#!/bin/sh\ntouch {shlex.quote(str(marker))}\n", encoding="utf-8"
+            )
             helper.chmod(0o755)
             run_isolated_git(["config", "core.fsmonitor", str(helper)], cwd=repo)
 

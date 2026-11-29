@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess  # nosec B404 -- spawns trusted git executable with isolated_git_env and bounded_process.drain
 import time
@@ -14,6 +15,18 @@ from tools.trusted_path import TRUSTED_PATH, trusted_executable
 _PROTECTED_ENV_KEYS = frozenset(
     {
         "PATH",
+        "LC_ALL",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_SYSTEM",
+        "GIT_CONFIG_NOSYSTEM",
+        "GIT_ATTR_NOSYSTEM",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_TERMINAL_PROMPT",
+        "GIT_OPTIONAL_LOCKS",
+        "GIT_ALLOW_PROTOCOL",
+        "GIT_NO_LAZY_FETCH",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_EXEC_PATH",
         "GIT_CONFIG_COUNT",
         "GIT_CONFIG_KEY_0",
         "GIT_CONFIG_VALUE_0",
@@ -38,7 +51,10 @@ def isolated_git_env(
     *,
     extra: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
-    """Build an isolated Git environment from an explicit allowlist, free of caller overrides."""
+    """Build an isolated Git environment from an explicit allowlist, free of caller overrides.
+
+    ``base_env`` is accepted for caller compatibility and intentionally ignored.
+    """
     _ = base_env
     env: dict[str, str] = {
         "PATH": TRUSTED_PATH,
@@ -86,6 +102,7 @@ def run_isolated_git(
         cmd,
         cwd=cwd,
         env=isolated_git_env(extra=extra_env),
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
@@ -108,6 +125,10 @@ def run_isolated_git(
             cap=cap,
         )
     finally:
+        if process.poll() is None:
+            process.kill()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=5)
         if process.stdout is not None:
             process.stdout.close()
         if process.stderr is not None:
@@ -123,8 +144,10 @@ def run_isolated_git(
     )
 
     if drained.outcome != "exited":
-        process.kill()
-        process.wait()
+        if process.poll() is None:
+            process.kill()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=5)
         if drained.outcome == "deadline":
             raise subprocess.TimeoutExpired(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit -- an exception value, no process is started
                 cmd, timeout, output=stdout, stderr=stderr
@@ -137,12 +160,11 @@ def run_isolated_git(
             returncode, cmd, output=stdout, stderr=stderr
         )
     if text:
+        assert isinstance(stdout, str) and isinstance(stderr, str)
         return subprocess.CompletedProcess(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit -- a result value, no process is started
-            cmd,
-            returncode,
-            stdout=stdout_bytes.decode("utf-8", errors="replace"),
-            stderr=stderr_bytes.decode("utf-8", errors="replace"),
+            cmd, returncode, stdout=stdout, stderr=stderr
         )
+    assert isinstance(stdout, bytes) and isinstance(stderr, bytes)
     return subprocess.CompletedProcess(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit -- a result value, no process is started
-        cmd, returncode, stdout=stdout_bytes, stderr=stderr_bytes
+        cmd, returncode, stdout=stdout, stderr=stderr
     )
