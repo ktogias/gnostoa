@@ -75,7 +75,7 @@ class PythonAnchorTests(unittest.TestCase):
         mutated = mutation.apply(
             source, "os.path.abspath(repository)", "'*'", python=True
         )
-        self.assertEqual("value = '*'\n", mutated)
+        self.assertEqual("value = ('*')\n", mutated)
 
     def test_an_anchor_that_does_not_parse_is_matched_by_tokens(self) -> None:
         source = "run(\n    command,\n    timeout=_LIMIT,\n).stdout\n"
@@ -188,12 +188,11 @@ class LineEndingTests(unittest.TestCase):
                 )
             )
             self.assertEqual([], mutation.check(root, table))
-        self.assertEqual(
-            "alpha = 1\r\nbeta = 3\r\n",
-            mutation.apply(
-                "alpha = 1\r\nbeta = 2\r\n", "beta = 2", "beta = 3", python=False
-            ),
+        mutated = mutation.apply(
+            "alpha = 1\r\nbeta = 2\r\n", "beta = 2", "beta = 3", python=False
         )
+        self.assertEqual("alpha = 1\r\nbeta = 3\r\n", mutated)
+        self.assertEqual(2, mutated.encode("utf-8").count(b"\r\n"))
 
     def test_a_replacement_takes_the_matched_line_s_ending(self) -> None:
         # A file with CRLF elsewhere gave an LF region CRLF breaks (Codex on #374).
@@ -363,7 +362,7 @@ class AnchorShapeTests(unittest.TestCase):
         self.assertEqual("NOT FOUND", raised.exception.status)
         # An expression inside the f-string is a real expression.
         self.assertEqual(
-            "x = f'foo{baz}'\n", mutation.apply(source, "bar", "baz", python=True)
+            "x = f'foo{(baz)}'\n", mutation.apply(source, "bar", "baz", python=True)
         )
 
     def test_a_decorated_definition_is_replaced_with_its_decorator(self) -> None:
@@ -375,6 +374,47 @@ class AnchorShapeTests(unittest.TestCase):
             python=True,
         )
         self.assertEqual("def f():\n    return 2\n", mutated)
+
+    def test_standalone_call_anchor_gets_statement_protections(self) -> None:
+        self.assertEqual(
+            "if flag:\n    pass\n",
+            mutation.apply(
+                "if flag:\n    notify(user)\n", "notify(user)", "", python=True
+            ),
+        )
+        with self.assertRaises(mutation.AnchorError) as raised:
+            mutation.apply(
+                "if flag: notify(user)\n",
+                "notify(user)",
+                "a()\nb()",
+                python=True,
+            )
+        self.assertEqual("INVALID", raised.exception.status)
+
+    def test_expression_replacement_preserves_grouping(self) -> None:
+        self.assertEqual(
+            "value = (a + b) * c\n",
+            mutation.apply("value = a * b * c\n", "a * b", "a + b", python=True),
+        )
+
+    def test_symlinked_mutant_directory_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            base = pathlib.Path(scratch)
+            root = _project(base)
+            outside = base / "outside"
+            outside.mkdir()
+            (outside / "m.py").write_text("x = 1\n", encoding="utf-8")
+            (root / "linked").symlink_to(outside)
+            table = mutation.load_table(
+                _table(
+                    base,
+                    "  - name: symlinked\n    path: linked/m.py\n"
+                    "    find: 'x = 1'\n    replace: 'x = 2'\n",
+                )
+            )
+            problems = mutation.check(root, table)
+            self.assertEqual(1, len(problems))
+            self.assertIn("REFUSED", problems[0])
 
     def test_a_token_anchor_keeps_the_document_s_indentation(self) -> None:
         source = "jobs:\n  smoke:\n    name: smoke\n    needs: [policy]\n"

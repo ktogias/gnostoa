@@ -43,6 +43,7 @@ class AnchorError(ValueError):
 
     def __init__(self, status: str, detail: str) -> None:
         self.status = status
+        self.detail = detail
         super().__init__(f"{status}: {detail}")
 
 
@@ -173,21 +174,26 @@ def _python_spans(text: str, find: str) -> tuple[list[tuple[int, int]], bool] | 
 
     body = snippet.body
     if len(body) == 1 and isinstance(body[0], ast.Expr):
-        return _expression_spans(text, tree, body[0].value, span), False
+        expr_spans = _expression_spans(text, tree, body[0].value, span)
+        if len(expr_spans) == 1:
+            start, end, is_stmt = expr_spans[0]
+            return [(start, end)], is_stmt
+        return [(s, e) for s, e, _ in expr_spans], False
     return _statement_spans(tree, body, span), True
 
 
 def _expression_spans(
     text: str, tree: ast.AST, wanted: ast.expr, span: Span
-) -> list[tuple[int, int]]:
+) -> list[tuple[int, int, bool]]:
     """Every expression in ``tree`` equal to ``wanted`` whose own source is that
-    expression.
+    expression, paired with whether it is a standalone ``ast.Expr`` statement.
 
     A node can equal ``wanted`` while its text is something else: the fragment
     `foo` of `f"foo{bar}"` is the string `'foo'`, without the quotes. Replacing it
     would put quotes into the f-string (Codex on #374). So a candidate's text must
     parse back to ``wanted``.
     """
+    standalone = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}
     shape = ast.dump(wanted)
     found = []
     for node in ast.walk(tree):
@@ -195,7 +201,7 @@ def _expression_spans(
             continue
         start, end = span(node, node)
         if _parses_as(text[start:end], shape):
-            found.append((start, end))
+            found.append((start, end, id(node) in standalone))
     return found
 
 
@@ -283,7 +289,10 @@ def apply(text: str, find: str, replace: str, *, python: bool) -> str:
             "INVALID",
             "a multi-line replacement of a statement that does not begin its line",
         )
-    return text[:start] + (eol + indent).join(lines).rstrip() + text[end:]
+    replacement = (eol + indent).join(lines).rstrip()
+    if located is not None and not statements and replacement:
+        replacement = f"({replacement})"
+    return text[:start] + replacement + text[end:]
 
 
 def _compiles(text: str, path: str) -> str | None:
@@ -326,7 +335,7 @@ def _mutated(root: Path, mutant: Mutant) -> str | Outcome:
     try:
         mutated = apply(text, mutant.find, mutant.replace, python=mutant.python)
     except AnchorError as exc:
-        return Outcome(mutant.name, exc.status, f"{mutant.path}: {exc}")
+        return Outcome(mutant.name, exc.status, f"{mutant.path}: {exc.detail}")
     broken = _compiles(mutated, mutant.path) if mutant.python else None
     if broken:
         return Outcome(mutant.name, "INVALID", broken)
