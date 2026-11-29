@@ -287,6 +287,7 @@
   },
   "kind": {
    "enum": [
+    "AGY_SLOT",
     "BLOCKER",
     "BREAKER",
     "CAP_HELD",
@@ -383,6 +384,10 @@
   "link": {
    "description": "S701 the Work Item link of a typed close (PRESENT, POSTED, UNCONFIRMED, FAILED)",
    "type": "string"
+  },
+  "lowered": {
+   "description": "S737 the turn started on the role's lower effort tier",
+   "type": "boolean"
   },
   "marker": {
    "description": "typed marker of the input",
@@ -615,6 +620,14 @@
   },
   "review_stage": {
    "description": "S694 disposition stage of the transition (SAS_RECORD, PAO_ARCH_CHECK, REQUEST)",
+   "type": "string"
+  },
+  "risk": {
+   "description": "S737 risk tier of the change a routing decision saw (LOW or CURRENT)",
+   "type": "string"
+  },
+  "risk_reason": {
+   "description": "S737 why the change has that risk tier",
    "type": "string"
   },
   "rotate_before_launch": {

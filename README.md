@@ -145,6 +145,7 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 
 | kind | meaning |
 |---|---|
+| AGY_SLOT | one S744 turn-slot event of an AGY profile (SLOT_ACQUIRED, SLOT_RELEASED, SLOT_QUEUED): slot, slots in use, others running, wait and hold seconds, overlap |
 | BLOCKER | one role blocker record (daily cap, quota, provider) |
 | BREAKER | one quota-group breaker state |
 | CAP_HELD | one S713 role daily cap (turns or tokens) that holds a PENDING input (role, cap, count, held inputs, oldest input age, reset), once per role, day and cap |
@@ -288,6 +289,7 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | launch_cause | string |  | typed sub-cause of a PROCESS_LAUNCH (S691 launch_guard.LAUNCH_CAUSES) |
 | limit_kind | string |  | kind of provider limit (QUOTA, DAILY_CAP, OVERLOAD) |
 | link | string |  | S701 the Work Item link of a typed close (PRESENT, POSTED, UNCONFIRMED, FAILED) |
+| lowered | boolean |  | S737 the turn started on the role's lower effort tier |
 | marker | string |  | typed marker of the input |
 | measures | measures |  | typed numeric or code facts of the source row |
 | model | string |  | model id the turn ran on (requested model) |
@@ -334,6 +336,8 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | reset_at | string |  | earliest reset time |
 | retry_reason | string |  | typed retry reason of a dispatch |
 | review_stage | string |  | S694 disposition stage of the transition (SAS_RECORD, PAO_ARCH_CHECK, REQUEST) |
+| risk | string |  | S737 risk tier of the change a routing decision saw (LOW or CURRENT) |
+| risk_reason | string |  | S737 why the change has that risk tier |
 | rotate_before_launch | boolean |  | the gate rotated the conversation before launch |
 | routing_floor | integer |  | S694/S698 lane tier a disposition review turn starts from (0 = the base lane) |
 | rule | string |  | typed rule |
@@ -518,6 +522,7 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | limit_label | string |  | S700 limit kind as the usage command prints it, as a slug |
 | limit_reset_at | string |  | S700 reset time of the limit window (UTC) |
 | limit_window | string |  | S700 window of the limit read from its kind (weekly, five_hour, daily, <n>_hour) |
+| overlapped | boolean |  | S744 another turn slot of the profile ran during this reading's bracket (its delta is not one turn's cost) |
 | previous_remaining_percent | number | percent | S700 the value before this change |
 | previous_reset_at | string |  | S700 the reset before this change, when it differs |
 | previous_seen_bracket | string |  | S700 bracket of that reading |

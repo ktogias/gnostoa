@@ -50,6 +50,10 @@
    "description": "S700 window of the limit read from its kind (weekly, five_hour, daily, <n>_hour)",
    "type": "string"
   },
+  "overlapped": {
+   "description": "S744 another turn slot of the profile ran during this reading's bracket (its delta is not one turn's cost)",
+   "type": "boolean"
+  },
   "previous_remaining_percent": {
    "description": "S700 the value before this change (unit: percent)",
    "type": "number"
