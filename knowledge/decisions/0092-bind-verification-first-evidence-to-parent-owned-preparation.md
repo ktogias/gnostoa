@@ -159,7 +159,8 @@ weaker common denominator. Report human authorship, native publisher identity
 and authority independently. An API `approved` state is not by itself evidence
 of a non-delegated human credential.
 
-The [PR #319 A6 diagnostic read-back](https://github.com/ktogias/gnostoa/pull/319#issuecomment-5821298046)
+As historical diagnostic context (not normative approval; Decision 0092 remains
+`proposed` pending Owner approval), the [PR #319 A6 diagnostic read-back](https://github.com/ktogias/gnostoa/pull/319#issuecomment-5821298046)
 observed a real request-bound native approval and successful diagnostic job.
 It does not establish full credential separation or independently revalidated
 post-approval protections. Its single-attempt pilot and no-production scope
@@ -280,9 +281,11 @@ attribute human approval to the executor's diagnostic records.
 
 #### Attempt identity remains a separate proof obligation
 
-The archival VF0-E3 experiment
-rejected the proposed strict upload-step timestamp relation for both genuine
-attempts. Artifact metadata associates a run, not an attempt. A filename,
+As historical motivation from the superseded monolithic branch (archival `VF0-E3`,
+omitted from the bounded S1 entrance plan), an earlier experiment rejected the
+proposed strict upload-step timestamp relation for both genuine attempts.
+Independently of that archival log, the structural requirement holds: artifact
+metadata associates a run, not an attempt. A filename,
 payload attempt, timestamp window or matching caller digest cannot close that
 gap. Do not widen an interval after observing this failure or replace provenance
 with timestamp coincidence.
