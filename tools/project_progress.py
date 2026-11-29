@@ -1,4 +1,4 @@
-"""Private, effect-free progress owner (Decision 0136).
+"""Private, effect-free progress owner (Work Item #499).
 
 Extracted from the project's S52 implementation. This module owns reconciliation
 choices, not admission, persistence, transport or execution. References and source
@@ -168,6 +168,7 @@ def request_budget(
     used = sum(
         is_finite(r.at)
         and not r.carried
+        and r.at <= now + max_jitter_seconds
         and datetime.fromtimestamp(min(r.at, now), UTC).date() == day
         for r in all_requests
     )
@@ -370,6 +371,7 @@ def _validate_waiting(evaluation: Evaluation, result: Result) -> None:
         not result.valid_shape
         or not result.owner.strip()
         or not result.reason.strip()
+        or not result.resume_key.strip()
         or gate is None
         or not gate.waiting
         or gate.owner != result.owner

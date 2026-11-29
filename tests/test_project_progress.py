@@ -154,6 +154,7 @@ class ProgressOwnerTests(unittest.TestCase):
         now = 1_800_000_000.0
         future = (p.RequestStamp("a", now + 86400 * 365),)
         self.assertIsNone(p.request_budget((), future, now, daily_cap=2))
+        self.assertIsNone(p.request_budget((), future, now, daily_cap=1))
 
     def test_characterization_jitter_stamps_count_toward_identity_cap_and_skew_holds(
         self,
@@ -335,6 +336,182 @@ class ProgressOwnerTests(unittest.TestCase):
                 self.assertIn(node.module, allowed)
             elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                 self.assertNotIn(node.func.id, {"open", "exec", "eval", "__import__"})
+
+    def test_merge_sources_advance_updates_observed_and_fingerprint_on_same_generation(
+        self,
+    ) -> None:
+        held = (
+            p.Source("scope", "k", "fp-1", "gen-1", True, ("acq", 1)),
+            p.Source("other", "o", "fp-o", "gen-o", False, ("acq", 1)),
+        )
+        # Same generation, newer observation order: updates observed & fingerprint, added=False
+        newer_same_gen = p.Source("scope", "k", "fp-2", "gen-1", True, ("acq", 2))
+        merged, added, refresh = p.merge_sources(held, (newer_same_gen,))
+        self.assertFalse(added)
+        self.assertFalse(refresh)
+        self.assertEqual(merged[0].observed, ("acq", 2))
+        self.assertEqual(merged[0].fingerprint, "fp-2")
+        self.assertEqual(merged[1], held[1])
+
+        # Same generation, older or equal observation order: keeps held unchanged
+        older_same_gen = p.Source("scope", "k", "fp-0", "gen-1", True, ("acq", 1))
+        merged2, added2, refresh2 = p.merge_sources(merged, (older_same_gen,))
+        self.assertFalse(added2)
+        self.assertFalse(refresh2)
+        self.assertEqual(merged2[0].fingerprint, "fp-2")
+
+    def test_rearm_status_and_migrate_requests(self) -> None:
+        self.assertEqual(p.rearm_status("DISCHARGED"), "OPEN")
+        self.assertEqual(p.rearm_status("OPEN"), "OPEN")
+        self.assertEqual(p.rearm_status("CLOSED"), "CLOSED")
+
+        prev = (p.RequestStamp("a", 20.0, carried=False),)
+        curr = (p.RequestStamp("b", 10.0, carried=False),)
+        migrated = p.migrate_requests(prev, curr)
+        self.assertEqual(
+            migrated,
+            (
+                p.RequestStamp("b", 10.0, carried=False),
+                p.RequestStamp("a", 20.0, carried=True),
+            ),
+        )
+
+    def test_validate_waiting_requires_non_empty_resume_key_and_matching_gate(
+        self,
+    ) -> None:
+        ref = Ref("ticket", "opaque-A")
+        # Uncovered evaluation still allows valid WAITING when gate matches
+        uncovered_eval = p.Evaluation(
+            scope=ref,
+            reads=(),
+            targets=(),
+            closed_targets=(),
+            frontier_complete=False,
+            context_complete=False,
+            gates=(p.Gate("gate-1", waiting=True, owner="owner-A"),),
+        )
+        p.validate_result(
+            uncovered_eval,
+            p.Result(
+                "WAITING",
+                owner="owner-A",
+                reason="waiting on gate",
+                resume_key="gate-1",
+            ),
+        )
+
+        # Empty/whitespace resume_key is rejected even if a gate has empty key
+        empty_key_eval = p.Evaluation(
+            scope=ref,
+            reads=(),
+            targets=(),
+            closed_targets=(),
+            frontier_complete=False,
+            context_complete=False,
+            gates=(p.Gate("", waiting=True, owner="owner-A"),),
+        )
+        with self.assertRaises(p.ProgressError):
+            p.validate_result(
+                empty_key_eval,
+                p.Result(
+                    "WAITING",
+                    owner="owner-A",
+                    reason="waiting on gate",
+                    resume_key="   ",
+                ),
+            )
+
+        # Non-waiting gate or mismatched owner is rejected
+        closed_gate_eval = p.Evaluation(
+            scope=ref,
+            reads=(),
+            targets=(),
+            closed_targets=(),
+            frontier_complete=False,
+            context_complete=False,
+            gates=(p.Gate("gate-1", waiting=False, owner="owner-A"),),
+        )
+        with self.assertRaises(p.ProgressError):
+            p.validate_result(
+                closed_gate_eval,
+                p.Result(
+                    "WAITING",
+                    owner="owner-A",
+                    reason="waiting on gate",
+                    resume_key="gate-1",
+                ),
+            )
+
+    def test_gate_resume_decision_and_source_modes(self) -> None:
+        ref = Ref("ticket", "opaque-A")
+        dec_gate = p.ResumeGate(ref, "rev-1", "decision", at=100.0, sequence=5)
+        valid_dec = p.ResumeFact(
+            ref,
+            "rev-1",
+            "mat-1",
+            observed_at=120.0,
+            provider_at=110.0,
+            sequence=0,
+            mode="decision",
+            advances=True,
+        )
+        self.assertTrue(p.gate_resume(dec_gate, valid_dec, now=120.0))
+        self.assertFalse(p.gate_resume(dec_gate, valid_dec, now=120.0, seen=("mat-1",)))
+        self.assertFalse(
+            p.gate_resume(
+                dec_gate,
+                p.ResumeFact(ref, "rev-1", "mat-1", 120.0, None, 0, "decision", True),
+                now=120.0,
+            )
+        )
+        # provider_at <= gate.at or > observed_at fails
+        self.assertFalse(
+            p.gate_resume(
+                dec_gate,
+                p.ResumeFact(ref, "rev-1", "mat-1", 120.0, 100.0, 0, "decision", True),
+                now=120.0,
+            )
+        )
+        self.assertFalse(
+            p.gate_resume(
+                dec_gate,
+                p.ResumeFact(ref, "rev-1", "mat-1", 120.0, 121.0, 0, "decision", True),
+                now=120.0,
+            )
+        )
+
+        src_gate = p.ResumeGate(ref, "rev-1", "source", at=100.0, sequence=5)
+        # Higher sequence succeeds even without provider_at
+        self.assertTrue(
+            p.gate_resume(
+                src_gate,
+                p.ResumeFact(ref, "rev-1", "mat-2", 120.0, None, 6, "source", True),
+                now=120.0,
+            )
+        )
+        # Equal sequence requires valid provider_at bounds
+        self.assertTrue(
+            p.gate_resume(
+                src_gate,
+                p.ResumeFact(ref, "rev-1", "mat-2", 120.0, 105.0, 5, "source", True),
+                now=120.0,
+            )
+        )
+        self.assertFalse(
+            p.gate_resume(
+                src_gate,
+                p.ResumeFact(ref, "rev-1", "mat-2", 120.0, None, 5, "source", True),
+                now=120.0,
+            )
+        )
+        # Lower sequence fails
+        self.assertFalse(
+            p.gate_resume(
+                src_gate,
+                p.ResumeFact(ref, "rev-1", "mat-2", 120.0, 110.0, 4, "source", True),
+                now=120.0,
+            )
+        )
 
 
 if __name__ == "__main__":
