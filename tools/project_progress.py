@@ -56,16 +56,24 @@ def _already_held(source: Source, held: Sequence[Source]) -> bool:
 
 def _category_update(source: Source, held: Sequence[Source]) -> bool | None:
     """True replaces the held category, False keeps it, None needs a refresh."""
-    if _already_held(source, held):
+    same_category = [s for s in held if s.category == source.category]
+    if _already_held(source, same_category):
+        for s in same_category:
+            if s.fingerprint != source.fingerprint and (
+                (source.generation is None and s.generation is None)
+                or (source.generation is not None and s.generation == source.generation)
+            ):
+                if _newer(source.observed, s.observed) is None:
+                    return None
         return False
     if source.observed is None:
         return None
-    comparisons = [_newer(source.observed, s.observed) for s in held]
+    comparisons = [_newer(source.observed, s.observed) for s in same_category]
     if any(comparison is None for comparison in comparisons):
         return None
     if all(comparisons):
         return True
-    if all(_newer(s.observed, source.observed) is True for s in held):
+    if all(_newer(s.observed, source.observed) is True for s in same_category):
         return False
     return None
 
@@ -96,9 +104,7 @@ def _apply_category_replacement(
     source: Source, result: list[Source]
 ) -> tuple[list[Source], bool, bool, bool]:
     """Handle replaces_category source; return (result, added, refresh, handled)."""
-    update = _category_update(
-        source, [s for s in result if s.category == source.category]
-    )
+    update = _category_update(source, result)
     if update is False:
         advanced = _advance(source, result)
         if advanced == result:
@@ -179,8 +185,11 @@ def request_budget(
 
     if not is_finite(now):
         return "TIME_MONOTONICITY_HOLD"
-    for r in (*identity, *all_requests):
+    for r in identity:
         if not is_finite(r.at) or r.at > now + max_jitter_seconds:
+            return "TIME_MONOTONICITY_HOLD"
+    for r in all_requests:
+        if not r.carried and (not is_finite(r.at) or r.at > now + max_jitter_seconds):
             return "TIME_MONOTONICITY_HOLD"
 
     def virtual_age(at: float) -> float:
@@ -452,6 +461,7 @@ def _read_changed(before: Read, after: Read) -> bool:
     return (
         before.digest != after.digest
         or before.ref != after.ref
+        or before.observed_at != after.observed_at
         or dict(before.attributes) != dict(after.attributes)
     )
 

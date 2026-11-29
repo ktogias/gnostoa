@@ -582,6 +582,62 @@ class ProgressOwnerTests(unittest.TestCase):
             "TIME_MONOTONICITY_HOLD",
         )
 
+    def test_incomparable_same_generation_requests_refresh(self) -> None:
+        held = p.Source(
+            "cat-a",
+            "k1",
+            "fp-old",
+            generation="g1",
+            observed=("reader-a", 1),
+            replaces_category=True,
+        )
+        incoming = p.Source(
+            "cat-a",
+            "k1",
+            "fp-changed",
+            generation="g1",
+            observed=("reader-b", 2),
+            replaces_category=True,
+        )
+        merged, added, refresh = p.merge_sources((held,), (incoming,))
+        self.assertEqual(merged, (held,))
+        self.assertFalse(added)
+        self.assertTrue(refresh)
+
+    def test_duplicate_scoped_to_category_for_non_replacing_sources(self) -> None:
+        s1 = p.Source("cat-a", "k1", "fp-shared", replaces_category=False)
+        s2 = p.Source("cat-b", "k2", "fp-shared", replaces_category=False)
+        merged, added, refresh = p.merge_sources((s1,), (s2,))
+        self.assertEqual(merged, (s1, s2))
+        self.assertTrue(added)
+        self.assertFalse(refresh)
+
+    def test_carried_far_future_stamp_in_other_identity_does_not_hold(self) -> None:
+        now = 1_700_000_000.0
+        foreign_carried = (
+            p.RequestStamp("other", now + 86400.0 * 365.0, carried=True),
+        )
+        self.assertIsNone(p.request_budget((), foreign_carried, now, daily_cap=2))
+
+    def test_read_changed_detects_observed_at_only_change(self) -> None:
+        before = p.Read(
+            "issue",
+            "ref-1",
+            "sha256:aaa",
+            observed_at="2026-11-29T00:00:00Z",
+            current=True,
+            complete=True,
+        )
+        after = p.Read(
+            "issue",
+            "ref-1",
+            "sha256:aaa",
+            observed_at="2026-11-29T01:00:00Z",
+            current=True,
+            complete=True,
+        )
+        self.assertTrue(p._read_changed(before, after))
+
 
 if __name__ == "__main__":
     unittest.main()
