@@ -262,11 +262,10 @@ def _token_spans(text: str, find: str) -> list[tuple[int, int]]:
 _NOT_FOUND = "NOT FOUND"
 
 
-def apply(text: str, find: str, replace: str, *, python: bool) -> str:
-    """Return ``text`` with the one place ``find`` names replaced by ``replace``.
-
-    Raises `AnchorError` with status `NOT FOUND`, `AMBIGUOUS` or `INVALID`.
-    """
+def _locate_unique(
+    text: str, find: str, *, python: bool
+) -> tuple[tuple[int, int], bool, bool]:
+    """Return the unique ``(start, end)`` span for ``find``, ``statements`` flag, and ``parenthesize`` flag."""
     located = _python_spans(text, find) if python else None
     if located is None:
         spans, statements = _token_spans(text, find), False
@@ -276,7 +275,18 @@ def apply(text: str, find: str, replace: str, *, python: bool) -> str:
         raise AnchorError(_NOT_FOUND, "the anchor matches nowhere")
     if len(spans) > 1:
         raise AnchorError("AMBIGUOUS", f"the anchor matches {len(spans)} places")
-    start, end = spans[0]
+    return spans[0], statements, located is not None and not statements
+
+
+def _format_replacement(
+    text: str,
+    start: int,
+    replace: str,
+    *,
+    statements: bool,
+    parenthesize: bool,
+) -> str:
+    """Format ``replace`` to match the line ending and indentation at ``start``."""
     # Lines end as Python reads them, at `\r\n`, `\r` or `\n`: a CR-only file has no
     # `\n` at all (Codex on #374).
     line_start = max(text.rfind("\n", 0, start), text.rfind("\r", 0, start)) + 1
@@ -295,11 +305,22 @@ def apply(text: str, find: str, replace: str, *, python: bool) -> str:
             "a multi-line replacement of a statement that does not begin its line",
         )
     replacement = (eol + indent).join(lines).rstrip()
-    if located is not None and not statements and replacement:
+    if parenthesize and replacement:
         if "#" in replacement.splitlines()[-1]:
-            replacement = f"({replacement}{eol}{indent})"
-        else:
-            replacement = f"({replacement})"
+            return f"({replacement}{eol}{indent})"
+        return f"({replacement})"
+    return replacement
+
+
+def apply(text: str, find: str, replace: str, *, python: bool) -> str:
+    """Return ``text`` with the one place ``find`` names replaced by ``replace``.
+
+    Raises `AnchorError` with status `NOT FOUND`, `AMBIGUOUS` or `INVALID`.
+    """
+    (start, end), statements, parenthesize = _locate_unique(text, find, python=python)
+    replacement = _format_replacement(
+        text, start, replace, statements=statements, parenthesize=parenthesize
+    )
     return text[:start] + replacement + text[end:]
 
 

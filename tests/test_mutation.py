@@ -447,7 +447,7 @@ class ReindentTests(unittest.TestCase):
             python=True,
         )
         self.assertIn("        if not self:\n            return 1\n", mutated)
-        ast.parse(mutated)
+        self.assertIsNotNone(ast.parse(mutated))
 
     def test_symlinked_directory_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
@@ -479,13 +479,13 @@ class ReindentTests(unittest.TestCase):
         mutated = mutation.apply(
             source, "os.path.abspath(repository)", "'*'  # mutant", python=True
         )
-        ast.parse(mutated)
+        self.assertIsNotNone(ast.parse(mutated))
 
     def test_parenthesized_standalone_call_empty_replacement_compiles(self) -> None:
         source = "(notify(user))\n"
         mutated = mutation.apply(source, "notify(user)", "", python=True)
         self.assertEqual("pass\n", mutated)
-        ast.parse(mutated)
+        self.assertIsNotNone(ast.parse(mutated))
 
 
 if __name__ == "__main__":
