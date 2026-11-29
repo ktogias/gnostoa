@@ -548,14 +548,14 @@ class ProgressOwnerTests(unittest.TestCase):
     def test_review_thread_edge_cases(self) -> None:
         # Cross-category same fingerprint does not suppress addition
         cat_a = p.Source(
-            "cat-a", "k1", "fp-shared", generation="g1", observed=(0, 10.0)
+            "cat-a", "k1", "fp-shared", generation="g1", observed=("acq", 10)
         )
         cat_b = p.Source(
             "cat-b",
             "k2",
             "fp-shared",
             generation="g2",
-            observed=(0, 10.0),
+            observed=("acq", 10),
             replaces_category=True,
         )
         merged, added, refresh = p.merge_sources((cat_a,), (cat_b,))

@@ -106,8 +106,12 @@ def merge_sources(
             if update is False:
                 advanced = _advance(source, result)
                 if advanced != result:
+                    if any(
+                        a.fingerprint != b.fingerprint
+                        for a, b in zip(result, advanced, strict=True)
+                    ):
+                        added = True
                     result = advanced
-                    added = True
                 continue
             if update is None:
                 refresh = True
