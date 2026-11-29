@@ -302,32 +302,22 @@ class ProgressOwnerTests(unittest.TestCase):
         p.validate_result(
             evaluation, p.Result("REFRESH", reason="another source", need=("other",))
         )
+        quiescent_result = p.Result(
+            "QUIESCENT", evidence=(p.Citation("source-A", "digest-A", 20.0),)
+        )
         with self.assertRaisesRegex(p.ProgressError, "quiescence"):
-            p.validate_result(
-                evaluation,
-                p.Result(
-                    "QUIESCENT", evidence=(p.Citation("source-A", "digest-A", 20.0),)
-                ),
-            )
+            p.validate_result(evaluation, quiescent_result)
         quiescent_eval = replace(
             evaluation,
             closed_targets=(evaluation.scope,) if evaluation.scope is not None else (),
         )
-        p.validate_result(
-            quiescent_eval,
-            p.Result("QUIESCENT", evidence=(p.Citation("source-A", "digest-A", 20.0),)),
-        )
+        p.validate_result(quiescent_eval, quiescent_result)
         gated_eval = replace(
             quiescent_eval,
             gates=(p.Gate("issue-1", "WAIT", True),),
         )
         with self.assertRaisesRegex(p.ProgressError, "quiescence"):
-            p.validate_result(
-                gated_eval,
-                p.Result(
-                    "QUIESCENT", evidence=(p.Citation("source-A", "digest-A", 20.0),)
-                ),
-            )
+            p.validate_result(gated_eval, quiescent_result)
 
     def test_changed_or_missing_egress_source_cannot_reuse_the_plan(self) -> None:
         before = self.evaluation().reads[0]

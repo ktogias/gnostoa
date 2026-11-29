@@ -420,6 +420,18 @@ def validate_result(evaluation: Evaluation, result: Result) -> None:
         raise ProgressError("result_mode")
 
 
+def _read_ready(read: Read | None) -> bool:
+    return read is not None and read.current and read.complete
+
+
+def _read_changed(before: Read, after: Read) -> bool:
+    return (
+        before.digest != after.digest
+        or before.ref != after.ref
+        or dict(before.attributes) != dict(after.attributes)
+    )
+
+
 def source_changes(
     captured: Sequence[Read], fresh: Sequence[Read]
 ) -> tuple[str, str] | None:
@@ -427,24 +439,14 @@ def source_changes(
     captured_pointers = {r.pointer for r in captured}
     for fresh_read in fresh:
         if fresh_read.pointer not in captured_pointers:
-            if not fresh_read.current or not fresh_read.complete:
-                return "SOURCE_PENDING", fresh_read.pointer
-            return "REPAIR_PENDING", fresh_read.pointer
+            kind = "REPAIR_PENDING" if _read_ready(fresh_read) else "SOURCE_PENDING"
+            return kind, fresh_read.pointer
     for before in captured:
         after = current.get(before.pointer)
-        if (
-            not before.current
-            or not before.complete
-            or after is None
-            or not after.current
-            or not after.complete
-        ):
+        if not _read_ready(before) or not _read_ready(after):
             return "SOURCE_PENDING", before.pointer
-        if (
-            before.digest != after.digest
-            or before.ref != after.ref
-            or dict(before.attributes) != dict(after.attributes)
-        ):
+        assert after is not None
+        if _read_changed(before, after):
             return "REPAIR_PENDING", before.pointer
     return None
 
