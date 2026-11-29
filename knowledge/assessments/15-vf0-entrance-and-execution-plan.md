@@ -60,7 +60,7 @@ requiring rejection failed with `VF0_MISSING_PRE_EVIDENCE_WAS_ACCEPTED`.
 | Desired missing-pre-evidence rejection | RED: 1 assertion failure, 0 errors, 0 skips |
 | Parent-tracked production and the four authority files tracked in that `63fb3e7b` run | Unchanged |
 | Prepared delta | Only `tools/vf0_missing_evidence_probe.py` |
-| Existing style/focused/diff checks | All three returned zero |
+| Existing style/focused/diff checks | All four recorded checks (`style_fix`, `focused_verification`, `style_check`, `diff_check`) returned zero |
 | Existing D0090 receipt verification | PASS |
 | Empty candidate and stale-parent controls | Both correctly rejected |
 | Preparation, style, focused check or verifier mocks | None |
@@ -74,9 +74,9 @@ it does not mean the proposed gate passed.
 ## Retention and reproduction
 
 Artifact **10814840263**, `vf0-exact-main-entrance-20260924`, from the linked run,
-expires **2026-10-01 14:48:40 UTC** and will no longer be retained by the provider
-after expiry. Its downloaded ZIP, canonical result and script identities were
-independently checked locally:
+expired **2026-10-01 14:48:40 UTC** and is no longer retained by the provider.
+Its downloaded ZIP, canonical result and script identities were
+independently checked locally before expiry:
 
 | Object | SHA-256 |
 | --- | --- |
@@ -154,7 +154,7 @@ implementation slices (`S2a`, `S2b`, and follow-ups):
 | Bounded process pipe draining and direct-child reaping | `tools/bounded_process.py` | Pipe-drain and direct-child-reap helper (`main` `a94b8346`) | `consume` | S2b tests verify `tools/bounded_process.py` handles pipe-drain/reap without duplicating it |
 | Trusted executable lookup | `tools/trusted_path.py` | Safe executable resolution outside repo worktree (`main` `a94b8346`) | `consume` | S2b tests verify `tools/trusted_path.py` resolves host/container executables |
 | VF0 normalized relation contract | None (new VF0 contract; existing `candidate_prepare.py` only checks D0090 normalization) | None on `main` (`a94b8346`); existing `candidate_prepare.py` lacks provider-neutral evidence-relation evaluation | `new-residual` | S2a introduces `tools/vf0_contract.py` with unit tests proving relation parity and negative rejections |
-| Container removal and absence verification | `tools/experiment/backend.py::ensure_container_absent` | Inspects, force-removes, and re-inspects containers, failing closed if absence cannot be established (`tools/experiment/execution.py` invokes it in `finally`, `main` `a94b8346`) | `consume` | S2b tests verify container cleanup and absence verification reuse `ensure_container_absent` rather than re-implementing it |
+| Container removal and absence verification | `tools/experiment/backend.py::ensure_container_absent` | Inspects, force-removes, and re-inspects containers, failing closed if absence cannot be established (`tools/experiment/execution.py` invokes it in `finally`, `main` `a94b8346`) | `adapt` | S2b tests verify container cleanup and absence verification adapt `ensure_container_absent` with `tools/trusted_path.py` / `tools/review_current.py` env-scrubbing, bounded stderr, and timeout/absence reporting rather than re-implementing it |
 | VF0 bounded observation execution | `tools/experiment/backend.py`, `tools/experiment/execution.py`, `tools/review_current.py`, `tools/review_outer.py`, `tools/bounded_process.py` | `tools/experiment/*` execute experiment profiles; `tools/review_current.py` and `tools/review_outer.py` run protected-judge Docker/OCI containers for advisory review consumers; `tools/bounded_process.py` only drains/reaps direct children. None provides VF0's read-only gitless delta verification + `ci/verify` observation contract (`main` `a94b8346`) | `new-residual` | S2b introduces `tools/vf0_execution.py` and `tests/vf0_execution_oci_smoke.py` proving OCI isolation |
 | Pre-candidate preparation receipt gate | `tools/candidate_prepare.py` | D0090 exact-parent preparation and receipt verification (`main` `a94b8346`) | `extend` | Later slice extends D0090 preparation with VF0 evidence binding; existing D0090 tests remain green |
 

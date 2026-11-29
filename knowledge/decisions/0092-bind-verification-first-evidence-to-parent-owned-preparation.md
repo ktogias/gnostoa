@@ -57,7 +57,7 @@ The aggregate enforcement change is **critical**. Keeping this first record
 non-executable does not lower the eventual assurance-gate risk. Scope is private
 Gnostoa-self preparation and its independent CI consumer, not the public CLI, #308
 writer leases, reviewer qualification, secret migration or a workflow engine.
-Active delivery selection and lane ordering come from provider `roadmap:now` state and the current roadmap projection (Decision 0016); historical post-#315 / Issue #318 ordering was historical context rather than an active lane rule superseded by Decision 0114.
+Active delivery selection and lane ordering come from provider `roadmap:now` state and the current roadmap projection (Decision 0016); historical post-#315 / Issue #318 ordering was historical context rather than an active lane rule.
 
 ## Decision
 
