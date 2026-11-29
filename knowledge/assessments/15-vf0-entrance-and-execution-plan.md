@@ -84,6 +84,11 @@ independently checked locally before expiry:
 | `evidence/result.json` | `e909e8b3af1e2aed95d4eef7a964d9cddd7a31f0df528264d55e3cd4b132806e` |
 | Predeclared reproducer | `f6bdd6c74a5cb9e098197831d1fa8541ae6f82b258d6a6b096b0da594d935337` |
 
+Because the provider artifact expired, this assessment retains the canonical
+observed result table above and the SHA-256 digests as the S1 entrance record;
+re-running the predeclared reproducer against `63fb3e7b` reproduces the raw
+entrance evidence if needed.
+
 The run also exported only the named main history. Empty-repository bundle
 verification, fresh-clone full fsck and exact detached HEAD/tree/clean checks
 passed on the producer and after local download. A nonexistent default branch

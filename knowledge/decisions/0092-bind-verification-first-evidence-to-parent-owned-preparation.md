@@ -100,7 +100,11 @@ exact parent commit/tree; evidence mode; exact evidence delta/tree and permitted
 paths; command/oracle identity; observed structured result and non-vacuity
 signals; and producer/execution/retention identities. Subsequent preparation
 binds the exact receipt and retained evidence bytes, plus the compatible semantic
-scope. Replacing the test, parent, policy or admission invalidates that relation.
+scope: the candidate's changed paths against the exact parent must fall within the
+receipt's admitted permitted paths and classified change scope/mode, evaluated by
+the same deterministic comparison in both preparation and the independent CI
+consumer. Replacing the test, parent, policy or admission, or introducing an
+out-of-scope path or scope-class change, invalidates that relation.
 
 Pre-change admission does not require the future implementation's final bytes or
 production-delta digest. RED precedes implementation and compatible refactoring;
@@ -281,10 +285,10 @@ attribute human approval to the executor's diagnostic records.
 
 #### Attempt identity remains a separate proof obligation
 
-As historical motivation from the superseded monolithic branch (archival `VF0-E3`,
-omitted from the bounded S1 entrance plan), an earlier experiment rejected the
-proposed strict upload-step timestamp relation for both genuine attempts.
-Independently of that archival log, the structural requirement holds: artifact
+As historical motivation from the superseded monolithic branch (`PR #319`, archival `VF0-E3`,
+omitted from the bounded S1 entrance plan and not relied upon as normative evidence here),
+an earlier experiment rejected the proposed strict upload-step timestamp relation for both
+genuine attempts. Independently of that archival log, the structural requirement holds: artifact
 metadata associates a run, not an attempt. A filename,
 payload attempt, timestamp window or matching caller digest cannot close that
 gap. Do not widen an interval after observing this failure or replace provenance
