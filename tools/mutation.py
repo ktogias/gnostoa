@@ -23,6 +23,7 @@ import re
 import stat
 import sys
 import textwrap
+import tokenize
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -173,7 +174,8 @@ def _python_spans(text: str, find: str) -> tuple[list[tuple[int, int]], bool] | 
             dec_offset = _offset(
                 lines, starts, decorators[0].lineno, decorators[0].col_offset
             )
-            at_offset = text.rfind("@", 0, dec_offset)
+            search_start = starts[max(0, decorators[0].lineno - 2)]
+            at_offset = text.rfind("@", search_start, dec_offset)
             start = (
                 at_offset
                 if at_offset != -1
@@ -193,7 +195,7 @@ def _python_spans(text: str, find: str) -> tuple[list[tuple[int, int]], bool] | 
             start, end, is_stmt = expr_spans[0]
             return [(start, end)], is_stmt
         return [(s, e) for s, e, _ in expr_spans], False
-    return _statement_spans(tree, body, span), True
+    return _statement_spans(text, tree, body, span), True
 
 
 def _expression_spans(
@@ -246,13 +248,17 @@ def _blocks(tree: ast.AST) -> list[list[ast.stmt]]:
 
 
 def _statement_spans(
-    tree: ast.AST, wanted: list[ast.stmt], span: Span
+    text: str, tree: ast.AST, wanted: list[ast.stmt], span: Span
 ) -> list[tuple[int, int]]:
     """Every run of consecutive statements, within one block, equal to ``wanted``."""
     shapes = [ast.dump(statement) for statement in wanted]
     found = []
     for block in _blocks(tree):
         for i in range(len(block) - len(wanted) + 1):
+            if isinstance(block[i], ast.If) and text.startswith(
+                "elif", span(block[i], block[i])[0]
+            ):
+                continue
             if [ast.dump(s) for s in block[i : i + len(wanted)]] == shapes:
                 found.append(span(block[i], block[i + len(wanted) - 1]))
     return found
@@ -326,6 +332,25 @@ def _format_replacement(
     return replacement
 
 
+def _ends_in_comment(source: str) -> bool:
+    """Whether ``source`` ends with a Python comment token."""
+    last_kind: int | None = None
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(source).readline):
+            if tok.type in (
+                tokenize.NL,
+                tokenize.NEWLINE,
+                tokenize.ENDMARKER,
+                tokenize.DEDENT,
+                tokenize.INDENT,
+            ):
+                continue
+            last_kind = tok.type
+    except tokenize.TokenError:
+        return False
+    return last_kind == tokenize.COMMENT
+
+
 def apply(text: str, find: str, replace: str, *, python: bool) -> str:
     """Return ``text`` with the one place ``find`` names replaced by ``replace``.
 
@@ -335,9 +360,9 @@ def apply(text: str, find: str, replace: str, *, python: bool) -> str:
     replacement = _format_replacement(
         text, start, replace, statements=statements, parenthesize=parenthesize
     )
-    if statements and "#" in replacement.splitlines()[-1]:
+    if statements and _ends_in_comment(replacement):
         tail = text[end:].lstrip(" \t")
-        if tail and tail[0] not in "\r\n":
+        if tail and tail[0] not in "\r\n" and not tail.startswith("#"):
             raise AnchorError(
                 "INVALID",
                 "a replacement ending in a comment cannot precede another statement on the same line",
@@ -351,6 +376,8 @@ def _compiles(text: str, path: str) -> str | None:
         compile(text, path, "exec")
     except SyntaxError as exc:
         return f"{path}: {exc.msg}"
+    except ValueError as exc:
+        return f"{path}: {exc}"
     return None
 
 

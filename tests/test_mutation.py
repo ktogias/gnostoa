@@ -551,6 +551,60 @@ class ReindentTests(unittest.TestCase):
             outcomes = mutation.check(root, mutation.load_table(table_path))
             self.assertTrue(outcomes[0].startswith("fifo: NOT FOUND"), outcomes)
 
+    def test_decorator_at_search_ignores_earlier_at_in_string(self) -> None:
+        source = 'x = "@deco"\n@cache\ndef f():\n    return 1\n'
+        mutated = mutation.apply(
+            source,
+            "@cache\ndef f():\n    return 1",
+            "def f():\n    return 2",
+            python=True,
+        )
+        self.assertEqual('x = "@deco"\ndef f():\n    return 2\n', mutated)
+
+    def test_null_byte_in_replacement_is_invalid_not_crash(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "m.py").write_text("x = 1\n", encoding="utf-8")
+            table_path = root / "mutants.yaml"
+            table_path.write_text(
+                "id: null-table\n"
+                "tests:\n"
+                "  - tests.test_m\n"
+                "mutants:\n"
+                "  - name: null_byte\n"
+                "    path: m.py\n"
+                "    find: 'x = 1'\n"
+                "    replace: \"x = '\\x00'\"\n",
+                encoding="utf-8",
+            )
+            outcomes = mutation.check(root, mutation.load_table(table_path))
+            self.assertTrue(outcomes[0].startswith("null_byte: INVALID"), outcomes)
+
+    def test_if_anchor_does_not_match_elif_branch(self) -> None:
+        source = "if a:\n    result = 1\nelif b:\n    result = 2\n"
+        with self.assertRaises(mutation.AnchorError) as ctx:
+            mutation.apply(
+                source,
+                "if b:\n    result = 2",
+                "if c:\n    result = 3",
+                python=True,
+            )
+        self.assertEqual("NOT FOUND", ctx.exception.status)
+
+    def test_trailing_comment_guard_allows_hash_in_string_and_comment_tail(
+        self,
+    ) -> None:
+        self.assertEqual(
+            "x = '#'; kept = 9\n",
+            mutation.apply("x = 1; kept = 9\n", "x = 1", "x = '#'", python=True),
+        )
+        self.assertEqual(
+            "x = 2 # mutant # original note\n",
+            mutation.apply(
+                "x = 1 # original note\n", "x = 1", "x = 2 # mutant", python=True
+            ),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
