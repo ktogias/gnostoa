@@ -193,7 +193,7 @@ def _expression_spans(
     would put quotes into the f-string (Codex on #374). So a candidate's text must
     parse back to ``wanted``.
     """
-    standalone = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}
+    expr_stmts = {id(n.value): n for n in ast.walk(tree) if isinstance(n, ast.Expr)}
     shape = ast.dump(wanted)
     found = []
     for node in ast.walk(tree):
@@ -201,7 +201,12 @@ def _expression_spans(
             continue
         start, end = span(node, node)
         if _parses_as(text[start:end], shape):
-            found.append((start, end, id(node) in standalone))
+            enclosing = expr_stmts.get(id(node))
+            if enclosing is not None:
+                stmt_start, stmt_end = span(enclosing, enclosing)
+                found.append((stmt_start, stmt_end, True))
+            else:
+                found.append((start, end, False))
     return found
 
 
@@ -291,7 +296,10 @@ def apply(text: str, find: str, replace: str, *, python: bool) -> str:
         )
     replacement = (eol + indent).join(lines).rstrip()
     if located is not None and not statements and replacement:
-        replacement = f"({replacement})"
+        if "#" in replacement.splitlines()[-1]:
+            replacement = f"({replacement}{eol}{indent})"
+        else:
+            replacement = f"({replacement})"
     return text[:start] + replacement + text[end:]
 
 

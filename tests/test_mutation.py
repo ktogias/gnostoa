@@ -171,20 +171,11 @@ class LineEndingTests(unittest.TestCase):
             base = pathlib.Path(scratch)
             root = _project(base)
             (root / "pkg" / "crlf.txt").write_bytes(b"alpha = 1\r\nbeta = 2\r\n")
-            (root / "tests" / "test_crlf.py").write_text(
-                "import unittest\n\n\n"
-                "class E(unittest.TestCase):\n"
-                "    def test_endings(self):\n"
-                "        data = open('pkg/crlf.txt', 'rb').read()\n"
-                "        self.assertEqual(2, data.count(b'\\r\\n'))\n",
-                encoding="utf-8",
-            )
             table = mutation.load_table(
                 _table(
                     base,
                     "  - name: beta changes\n    path: pkg/crlf.txt\n"
                     "    find: 'beta = 2'\n    replace: 'beta = 3'\n",
-                    tests="[tests.test_crlf]",
                 )
             )
             self.assertEqual([], mutation.check(root, table))
@@ -231,10 +222,7 @@ class EncodingTests(unittest.TestCase):
                     "    find: 'value = 2'\n    replace: 'value = 3'\n",
                 )
             )
-            try:
-                problems = mutation.check(root, table)
-            except UnicodeDecodeError as exc:
-                self.fail(f"raised {exc!r}")
+            problems = mutation.check(root, table)
             self.assertEqual(
                 ["legacy: NOT FOUND"], [p.split(" (")[0] for p in problems]
             )
@@ -459,6 +447,44 @@ class ReindentTests(unittest.TestCase):
             python=True,
         )
         self.assertIn("        if not self:\n            return 1\n", mutated)
+        ast.parse(mutated)
+
+    def test_symlinked_directory_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            base = pathlib.Path(scratch)
+            outside = base / "outside"
+            outside.mkdir()
+            (outside / "m.py").write_text("x = 1\n", encoding="utf-8")
+            root = _project(base)
+            (root / "linked").symlink_to(outside, target_is_directory=True)
+            table = mutation.load_table(
+                _table(
+                    base,
+                    "  - name: symlinked\n    path: linked/m.py\n"
+                    "    find: 'x = 1'\n    replace: 'x = 2'\n",
+                )
+            )
+            problems = mutation.check(root, table)
+            self.assertEqual(
+                ["symlinked: REFUSED (linked is a symbolic link)"], problems
+            )
+
+    def test_finally_block_statement_matches(self) -> None:
+        source = "try:\n    work()\nfinally:\n    cleanup()\n"
+        mutated = mutation.apply(source, "cleanup()", "pass", python=True)
+        self.assertEqual("try:\n    work()\nfinally:\n    pass\n", mutated)
+
+    def test_embedded_expression_with_trailing_comment_compiles(self) -> None:
+        source = "value = os.path.abspath(repository)\n"
+        mutated = mutation.apply(
+            source, "os.path.abspath(repository)", "'*'  # mutant", python=True
+        )
+        ast.parse(mutated)
+
+    def test_parenthesized_standalone_call_empty_replacement_compiles(self) -> None:
+        source = "(notify(user))\n"
+        mutated = mutation.apply(source, "notify(user)", "", python=True)
+        self.assertEqual("pass\n", mutated)
         ast.parse(mutated)
 
 
