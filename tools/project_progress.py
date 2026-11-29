@@ -92,6 +92,27 @@ def _advance(source: Source, held: Sequence[Source]) -> list[Source]:
     ]
 
 
+def _apply_category_replacement(
+    source: Source, result: list[Source]
+) -> tuple[list[Source], bool, bool, bool]:
+    """Handle replaces_category source; return (result, added, refresh, handled)."""
+    update = _category_update(
+        source, [s for s in result if s.category == source.category]
+    )
+    if update is False:
+        advanced = _advance(source, result)
+        if advanced == result:
+            return result, False, False, True
+        fingerprint_changed = any(
+            a.fingerprint != b.fingerprint
+            for a, b in zip(result, advanced, strict=True)
+        )
+        return advanced, fingerprint_changed, False, True
+    if update is None:
+        return result, False, True, True
+    return [s for s in result if s.category != source.category], False, False, False
+
+
 def merge_sources(
     current: Sequence[Source], additions: Sequence[Source]
 ) -> tuple[tuple[Source, ...], bool, bool]:
@@ -100,23 +121,13 @@ def merge_sources(
     refresh = False
     for source in additions:
         if source.replaces_category:
-            update = _category_update(
-                source, [s for s in result if s.category == source.category]
+            result, step_added, step_refresh, handled = _apply_category_replacement(
+                source, result
             )
-            if update is False:
-                advanced = _advance(source, result)
-                if advanced != result:
-                    if any(
-                        a.fingerprint != b.fingerprint
-                        for a, b in zip(result, advanced, strict=True)
-                    ):
-                        added = True
-                    result = advanced
+            added = added or step_added
+            refresh = refresh or step_refresh
+            if handled:
                 continue
-            if update is None:
-                refresh = True
-                continue
-            result = [s for s in result if s.category != source.category]
         if _duplicate(source, result):
             continue
         result.append(source)
