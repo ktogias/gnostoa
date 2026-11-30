@@ -152,6 +152,8 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | CHAIN_END | one S692 chain end of an ACTIVE obligation with no live next step (class, newest step, idle time) |
 | CONTINUATION | one S692 custody continuation request to the Router (kind, class, attempt, delivery status) |
 | CONTINUATION_DEFERRED | one S705 custody continuation held by the day or item request bound (once per episode, reason and day) |
+| CONTINUATION_EXHAUSTED | one S772 episode whose unserved continuations reached capacity_retries in a row (count, cause): escalated once |
+| CONTINUATION_RETRIED | one S772 custody re-ask of an unserved continuation (attempt, the unserved cause, capacity BACK or BACKOFF_ELAPSED) or the one resumed repair of a correction-exhausted journal (REPAIR_RESUME, reopen status) |
 | CUSTODY | one input custody settlement |
 | DEPTH_TIER | the adaptive effort tier chosen for an Implementer turn |
 | DISPOSITION_CANDIDATE | one S694 disposition candidate (pull request, Work Item, typed triggers) |
@@ -183,8 +185,11 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | INGRESS_RELEASED | one S713 held input that left PENDING (its final status and the seconds it was held) |
 | LANE_ROTATION | a lane or conversation rotation of an Implementer turn |
 | LIMIT_PROBE | one transport limit probe |
+| LIVENESS_COMPILED | one S750 controller liveness request compiled from verified facts instead of a Router turn (kind, rule, the custody state and reason it recorded) |
+| LIVENESS_ROUTED | one S750 controller liveness request routed to the Router (kind, the typed reason it was not compiled, provider read) |
 | MODEL_SWITCH | a transport family switch for an Implementer turn |
 | OBLIGATION | one S692 goal custody obligation transition (previous state, state, reason, rule) |
+| OBLIGATION_STALE | one S772 ACTIVE obligation with no live step whose chain end stayed undecided for stale_seconds (reason, idle time; once per episode, reason and UTC day) |
 | OWNER_ESCALATION | one Owner escalation ledger request (latest version) |
 | PROFILE_FAILOVER | one S690 profile failover or failback decision (primary, from and to profile, reading) |
 | PR_CARD_READ | one S718 controller card read of an open pull request the portfolio ledger had no current read of (pull request, head, GETs, lines, reviewable lines, files) |

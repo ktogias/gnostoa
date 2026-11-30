@@ -1,0 +1,57 @@
+{
+ "collector_sha256": "01d45691247ecade3e9edbc0e8eae6762f0dfd3fa89f89d1f2af26acd07bd583",
+ "collector_version": "s689-1",
+ "data_through": "2026-11-30T00:00:21.030Z",
+ "day": "2026-11-30",
+ "dropped": {},
+ "dropped_ids": {},
+ "files": {
+  "telemetry/v1/2026/11/30/config_changes.jsonl": {
+   "bytes": 1215,
+   "records": 3,
+   "sha256": "8aabf10d46e47151ff7a4dd362c8a03553a892bb3b7fc413f6bae39ede29357f"
+  },
+  "telemetry/v1/2026/11/30/snapshots.jsonl": {
+   "bytes": 15731,
+   "records": 7,
+   "sha256": "de3c732f7b517adb9fb675c35950a9ab0e4b7b5deb19a072c799387662ec6a2d"
+  }
+ },
+ "gate": {
+  "data_files_scanned": 153,
+  "files": 2,
+  "hits": 0,
+  "result": "PASS",
+  "scan_body_sha256": "a635c8a7d4dfe578c180e570997b15857176fa7c9caf1731741df313bc4490da",
+  "scanner_sha256": "00cdd2ed53d0465b6f607fd2736f5a7c608a470a33bedef7471816fb40271f85"
+ },
+ "records": {
+  "config_changes": 3,
+  "snapshots": 7
+ },
+ "report_sha256": "95a69d838d691db05db3906cdf2148b07185fb5f6f58482908ce3b6d1a475f58",
+ "rollup": {
+  "kinds": {
+   "config_changes": {
+    "LEDGER_ROW": 3
+   },
+   "decisions": {},
+   "deliveries": {},
+   "delivery": {},
+   "evaluations": {},
+   "flow": {},
+   "quota_readings": {},
+   "snapshots": {
+    "LIMITS": 1,
+    "POLICY": 1,
+    "ROLE_CONFIG": 4,
+    "RUNTIME": 1
+   },
+   "tool_events": {},
+   "turns": {}
+  },
+  "roles": {}
+ },
+ "schema_version": 1,
+ "total_records": 10
+}
