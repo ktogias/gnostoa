@@ -86,26 +86,13 @@ def isolated_git_env(
     return env
 
 
-def run_isolated_git(
-    args: Sequence[str],
+def _drain_git_process(
+    process: subprocess.Popen[bytes],
     *,
-    cwd: Path | str | None = None,
-    extra_env: Mapping[str, str] | None = None,
-    check: bool = True,
-    text: bool = True,
-    timeout: float = _DEFAULT_TIMEOUT_SECONDS,
-    cap: int = _DEFAULT_OUTPUT_CAP_BYTES,
-) -> subprocess.CompletedProcess[str] | subprocess.CompletedProcess[bytes]:
-    """Execute git from TRUSTED_PATH with an isolated Git environment and bounded drain."""
-    cmd = [git_executable(), *args]
-    process = subprocess.Popen(  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit -- cmd[0] is resolved via TRUSTED_PATH; env is isolated_git_env
-        cmd,
-        cwd=cwd,
-        env=isolated_git_env(extra=extra_env),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
+    timeout: float,
+    cap: int,
+) -> tuple[bounded_process.Drained, bytes, bytes]:
+    """Drain stdout/stderr from a git subprocess and ensure it is reaped and closed."""
     chunks: dict[str, list[bytes]] = {"stdout": [], "stderr": []}
     streams = {}
     if process.stdout is not None:
@@ -134,8 +121,32 @@ def run_isolated_git(
         if process.stderr is not None:
             process.stderr.close()
 
-    stdout_bytes = b"".join(chunks["stdout"])
-    stderr_bytes = b"".join(chunks["stderr"])
+    return drained, b"".join(chunks["stdout"]), b"".join(chunks["stderr"])
+
+
+def run_isolated_git(
+    args: Sequence[str],
+    *,
+    cwd: Path | str | None = None,
+    extra_env: Mapping[str, str] | None = None,
+    check: bool = True,
+    text: bool = True,
+    timeout: float = _DEFAULT_TIMEOUT_SECONDS,
+    cap: int = _DEFAULT_OUTPUT_CAP_BYTES,
+) -> subprocess.CompletedProcess[str] | subprocess.CompletedProcess[bytes]:
+    """Execute git from TRUSTED_PATH with an isolated Git environment and bounded drain."""
+    cmd = [git_executable(), *args]
+    process = subprocess.Popen(  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit -- cmd[0] is resolved via TRUSTED_PATH; env is isolated_git_env
+        cmd,
+        cwd=cwd,
+        env=isolated_git_env(extra=extra_env),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    drained, stdout_bytes, stderr_bytes = _drain_git_process(
+        process, timeout=timeout, cap=cap
+    )
     stdout: str | bytes = (
         stdout_bytes.decode("utf-8", errors="replace") if text else stdout_bytes
     )
@@ -144,10 +155,6 @@ def run_isolated_git(
     )
 
     if drained.outcome != "exited":
-        if process.poll() is None:
-            process.kill()
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                process.wait(timeout=5)
         if drained.outcome == "deadline":
             raise subprocess.TimeoutExpired(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit -- an exception value, no process is started
                 cmd, timeout, output=stdout, stderr=stderr
@@ -159,12 +166,6 @@ def run_isolated_git(
         raise subprocess.CalledProcessError(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit -- an exception value, no process is started
             returncode, cmd, output=stdout, stderr=stderr
         )
-    if text:
-        stdout_text = stdout_bytes.decode("utf-8", errors="replace")
-        stderr_text = stderr_bytes.decode("utf-8", errors="replace")
-        return subprocess.CompletedProcess(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit -- a result value, no process is started
-            cmd, returncode, stdout=stdout_text, stderr=stderr_text
-        )
-    return subprocess.CompletedProcess(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit -- a result value, no process is started
-        cmd, returncode, stdout=stdout_bytes, stderr=stderr_bytes
+    return subprocess.CompletedProcess(  # type: ignore[return-value]  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit -- a result value, no process is started
+        cmd, returncode, stdout=stdout, stderr=stderr
     )
