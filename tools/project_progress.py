@@ -71,21 +71,29 @@ def _held_category_needs_refresh(
     )
 
 
-def _category_update(source: Source, held: Sequence[Source]) -> bool | None:
-    """True replaces the held category, False keeps it, None needs a refresh."""
-    same_category = [s for s in held if s.category == source.category]
-    if _already_held(source, same_category):
-        return None if _held_category_needs_refresh(source, same_category) else False
-    if source.observed is None:
-        return None
-    comparisons = [_newer(source.observed, s.observed) for s in same_category]
+def _category_observation_outcome(
+    source_observed: tuple[str, int], same_category: Sequence[Source]
+) -> bool | None:
+    comparisons = [_newer(source_observed, s.observed) for s in same_category]
     if any(comparison is None for comparison in comparisons):
         return None
     if all(comparisons):
         return True
-    if all(_newer(s.observed, source.observed) is True for s in same_category):
+    if all(_newer(s.observed, source_observed) is True for s in same_category):
         return False
     return None
+
+
+def _category_update(source: Source, held: Sequence[Source]) -> bool | None:
+    """True replaces the held category, False keeps it, None needs a refresh."""
+    same_category = [s for s in held if s.category == source.category]
+    if _already_held(source, same_category):
+        if _held_category_needs_refresh(source, same_category):
+            return None
+        return False
+    if source.observed is None:
+        return None
+    return _category_observation_outcome(source.observed, same_category)
 
 
 def _duplicate(source: Source, held: Sequence[Source]) -> bool:
@@ -179,6 +187,53 @@ def migrate_requests(
     return tuple(sorted(by_key.values(), key=lambda r: r.at))
 
 
+def _is_finite_timestamp(value: float) -> bool:
+    return abs(value) < float("inf")
+
+
+def _has_monotonicity_violation(
+    identity: Sequence[RequestStamp],
+    all_requests: Sequence[RequestStamp],
+    now: float,
+    max_jitter_seconds: float,
+) -> bool:
+    if not _is_finite_timestamp(now):
+        return True
+    cutoff = now + max_jitter_seconds
+    if any(not _is_finite_timestamp(r.at) or r.at > cutoff for r in identity):
+        return True
+    return any(
+        not r.carried and (not _is_finite_timestamp(r.at) or r.at > cutoff)
+        for r in all_requests
+    )
+
+
+def _identity_cap_reached(
+    identity: Sequence[RequestStamp],
+    now: float,
+    window_seconds: float,
+    per_identity: int,
+) -> bool:
+    # Bounded virtual evaluation: absorb jitter <= max_jitter_seconds
+    return (
+        sum((0.0 if r.at > now else now - r.at) < window_seconds for r in identity)
+        >= per_identity
+    )
+
+
+def _daily_requests_used(
+    all_requests: Sequence[RequestStamp], now: float
+) -> int | None:
+    try:
+        day = datetime.fromtimestamp(now, UTC).date()
+        return sum(
+            not r.carried and datetime.fromtimestamp(min(r.at, now), UTC).date() == day
+            for r in all_requests
+        )
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
 def request_budget(
     identity: Sequence[RequestStamp],
     all_requests: Sequence[RequestStamp],
@@ -189,32 +244,12 @@ def request_budget(
     daily_cap: int = 12,
     max_jitter_seconds: float = 5.0,
 ) -> str | None:
-    # Check for non-finite timestamps or forward skew beyond jitter threshold
-    def is_finite(value: float) -> bool:
-        return abs(value) < float("inf")
-
-    if not is_finite(now):
+    if _has_monotonicity_violation(identity, all_requests, now, max_jitter_seconds):
         return "TIME_MONOTONICITY_HOLD"
-    for r in identity:
-        if not is_finite(r.at) or r.at > now + max_jitter_seconds:
-            return "TIME_MONOTONICITY_HOLD"
-    for r in all_requests:
-        if not r.carried and (not is_finite(r.at) or r.at > now + max_jitter_seconds):
-            return "TIME_MONOTONICITY_HOLD"
-
-    def virtual_age(at: float) -> float:
-        # Bounded virtual evaluation: absorb jitter <= max_jitter_seconds
-        return 0.0 if at > now else now - at
-
-    if sum(virtual_age(r.at) < window_seconds for r in identity) >= per_identity:
+    if _identity_cap_reached(identity, now, window_seconds, per_identity):
         return "IDENTITY_CAP"
-    try:
-        day = datetime.fromtimestamp(now, UTC).date()
-        used = sum(
-            not r.carried and datetime.fromtimestamp(min(r.at, now), UTC).date() == day
-            for r in all_requests
-        )
-    except (OverflowError, OSError, ValueError):
+    used = _daily_requests_used(all_requests, now)
+    if used is None:
         return "TIME_MONOTONICITY_HOLD"
     return "DAILY_CAP" if used >= daily_cap else None
 
