@@ -62,9 +62,15 @@ class IsolatedGitEnvTests(unittest.TestCase):
 
         for protected_key in (
             "PATH",
+            "LC_ALL",
             "GIT_DIR",
             "GIT_SSH_COMMAND",
             "GIT_PROXY_COMMAND",
+            "GIT_ALLOW_PROTOCOL",
+            "GIT_TERMINAL_PROMPT",
+            "GIT_CONFIG_GLOBAL",
+            "GIT_CONFIG_PARAMETERS",
+            "GIT_NO_LAZY_FETCH",
             "GIT_CONFIG_COUNT",
             "GIT_CONFIG_KEY_0",
             "GIT_CONFIG_VALUE_0",
@@ -135,6 +141,34 @@ class IsolatedGitEnvTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertEqual(drain_spy.call_count, 1)
         self.assertIn("deadline", drain_spy.call_args.kwargs)
+
+    def test_run_isolated_git_kills_and_reaps_child_when_drain_raises(self) -> None:
+        from unittest import mock
+
+        from tools.trusted_execution import run_isolated_git
+
+        fake_process = mock.MagicMock()
+        fake_process.poll.return_value = None
+        fake_process.stdout = mock.MagicMock()
+        fake_process.stderr = mock.MagicMock()
+
+        with (
+            mock.patch(
+                "tools.trusted_execution.subprocess.Popen",
+                return_value=fake_process,
+            ),
+            mock.patch(
+                "tools.trusted_execution.bounded_process.drain",
+                side_effect=KeyboardInterrupt("interrupted"),
+            ),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            run_isolated_git(["--version"], cwd=Path.cwd(), timeout=15.0)
+
+        fake_process.kill.assert_called_once_with()
+        fake_process.wait.assert_called_once_with(timeout=5)
+        fake_process.stdout.close.assert_called_once_with()
+        fake_process.stderr.close.assert_called_once_with()
 
 
 if __name__ == "__main__":
