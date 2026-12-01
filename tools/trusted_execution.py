@@ -38,6 +38,17 @@ _PROTECTED_ENV_KEYS = frozenset(
     }
 )
 
+_ALLOWED_EXTRA_ENV_KEYS = frozenset(
+    {
+        "GIT_AUTHOR_NAME",
+        "GIT_AUTHOR_EMAIL",
+        "GIT_AUTHOR_DATE",
+        "GIT_COMMITTER_NAME",
+        "GIT_COMMITTER_EMAIL",
+        "GIT_COMMITTER_DATE",
+    }
+)
+
 _DEFAULT_TIMEOUT_SECONDS = 60.0
 _DEFAULT_OUTPUT_CAP_BYTES = 10 * 1024 * 1024
 
@@ -83,9 +94,9 @@ def isolated_git_env(
     }
     if extra:
         for key, value in extra.items():
-            if key in _PROTECTED_ENV_KEYS:
+            if key in _PROTECTED_ENV_KEYS or key not in _ALLOWED_EXTRA_ENV_KEYS:
                 raise ValueError(
-                    f"cannot override protected isolated Git env key: {key}"
+                    f"cannot override non-allowlisted isolated Git env key: {key}"
                 )
             env[key] = value
     return env

@@ -63,6 +63,8 @@ class IsolatedGitEnvTests(unittest.TestCase):
         for protected_key in (
             "PATH",
             "GIT_DIR",
+            "GIT_SSH_COMMAND",
+            "GIT_PROXY_COMMAND",
             "GIT_CONFIG_COUNT",
             "GIT_CONFIG_KEY_0",
             "GIT_CONFIG_VALUE_0",
