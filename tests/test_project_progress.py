@@ -378,6 +378,21 @@ class ProgressOwnerTests(unittest.TestCase):
         self.assertFalse(refresh2)
         self.assertEqual(merged2[0].fingerprint, "fp-2")
 
+    def test_merge_sources_advance_unchanged_fingerprint_does_not_add(
+        self,
+    ) -> None:
+        held = (
+            p.Source("scope", "k", "fp-1", "gen-1", True, ("acq", 1)),
+            p.Source("other", "o", "fp-o", "gen-o", False, ("acq", 1)),
+        )
+        same_fp_newer_obs = p.Source("scope", "k", "fp-1", "gen-1", True, ("acq", 2))
+        merged, added, refresh = p.merge_sources(held, (same_fp_newer_obs,))
+        self.assertFalse(added)
+        self.assertFalse(refresh)
+        self.assertEqual(merged[0].observed, ("acq", 2))
+        self.assertEqual(merged[0].fingerprint, "fp-1")
+        self.assertEqual(merged[1], held[1])
+
     def test_rearm_status_and_migrate_requests(self) -> None:
         self.assertEqual(p.rearm_status("DISCHARGED"), "OPEN")
         self.assertEqual(p.rearm_status("OPEN"), "OPEN")
