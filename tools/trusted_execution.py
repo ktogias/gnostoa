@@ -26,6 +26,7 @@ _PROTECTED_ENV_KEYS = frozenset(
         "GIT_ALLOW_PROTOCOL",
         "GIT_NO_LAZY_FETCH",
         "GIT_CONFIG_PARAMETERS",
+        "GIT_DIR",
         "GIT_EXEC_PATH",
         "GIT_CONFIG_COUNT",
         "GIT_CONFIG_KEY_0",
@@ -54,6 +55,10 @@ def isolated_git_env(
     """Build an isolated Git environment from an explicit allowlist, free of caller overrides.
 
     ``base_env`` is accepted for caller compatibility and intentionally ignored.
+    Scope boundary: disables caller, global, and system config/attributes plus
+    ``core.hooksPath``, ``core.fsmonitor``, and ``core.attributesFile``;
+    repository-local ``.git/config`` (e.g. ``filter.<name>.smudge``) and
+    ``.gitattributes`` remain active for the target repository.
     """
     _ = base_env
     env: dict[str, str] = {

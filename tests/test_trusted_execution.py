@@ -62,6 +62,7 @@ class IsolatedGitEnvTests(unittest.TestCase):
 
         for protected_key in (
             "PATH",
+            "GIT_DIR",
             "GIT_CONFIG_COUNT",
             "GIT_CONFIG_KEY_0",
             "GIT_CONFIG_VALUE_0",
@@ -78,9 +79,8 @@ class IsolatedGitEnvTests(unittest.TestCase):
 
         tmp_root = Path(tempfile.gettempdir())
         evil_path = str(tmp_root / "evil")
-        repo_git_dir = str(tmp_root / "repo" / ".git")
-        clean = isolated_git_env({"PATH": evil_path}, extra={"GIT_DIR": repo_git_dir})
-        self.assertEqual(clean["GIT_DIR"], repo_git_dir)
+        clean = isolated_git_env({"PATH": evil_path}, extra={"GIT_AUTHOR_NAME": "Test"})
+        self.assertEqual(clean["GIT_AUTHOR_NAME"], "Test")
         self.assertEqual(clean["PATH"], TRUSTED_PATH)
 
     def test_run_isolated_git_executes_git_version(self) -> None:
