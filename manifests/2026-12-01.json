@@ -1,0 +1,165 @@
+{
+ "collector_sha256": "ea3a6123fc632785973742164bf027a0422e57781ff2c75e76961d43b69a3ed9",
+ "collector_version": "s689-1",
+ "data_through": "2026-12-01T00:19:59.544Z",
+ "day": "2026-12-01",
+ "dropped": {},
+ "dropped_ids": {},
+ "files": {
+  "telemetry/v1/2026/12/01/config_changes.jsonl": {
+   "bytes": 2481,
+   "records": 6,
+   "sha256": "5412dfb02cb25f69c81c4f83ccbde9ffde512a64a2a182e2a6c30406b5e04e19"
+  },
+  "telemetry/v1/2026/12/01/decisions.jsonl": {
+   "bytes": 35927,
+   "records": 69,
+   "sha256": "2249ae247d8c8218c54c7ce892ab26e0b26cb4aa99b8cedbbc8bf89c9e40a1ca"
+  },
+  "telemetry/v1/2026/12/01/deliveries.jsonl": {
+   "bytes": 999,
+   "records": 1,
+   "sha256": "e57c8a81e00fd680b9fabb34aeff4826749a610434a6cafa826b6a33d8a2ba5f"
+  },
+  "telemetry/v1/2026/12/01/delivery.jsonl": {
+   "bytes": 54395,
+   "records": 68,
+   "sha256": "bc81dac8f5deeebd2955d5ff025d48fc1ef0cea51c5e673a848e0ffc3bda1a96"
+  },
+  "telemetry/v1/2026/12/01/evaluations.jsonl": {
+   "bytes": 24393,
+   "records": 28,
+   "sha256": "1fdeff70fc3f54f6073e463ea96277b7977d613f32da882e07318fb096cfa568"
+  },
+  "telemetry/v1/2026/12/01/quota_readings.jsonl": {
+   "bytes": 18571,
+   "records": 20,
+   "sha256": "501ca0ff3268fa1b154ba7c226eb3bc468fc27946c50fd137c6b4859e241f2cf"
+  },
+  "telemetry/v1/2026/12/01/snapshots.jsonl": {
+   "bytes": 16890,
+   "records": 8,
+   "sha256": "1cfe560632915d2b3cc5b0689f63e4d489ad1d0ae3f2550b29c3b7fa7fc4b352"
+  },
+  "telemetry/v1/2026/12/01/tool_events.jsonl": {
+   "bytes": 4055,
+   "records": 3,
+   "sha256": "6e96d431b3143d4afd327dd8aa2ac414a1f672b9c9967b96729e795eb10b5c05"
+  },
+  "telemetry/v1/2026/12/01/turns.jsonl": {
+   "bytes": 4373,
+   "records": 3,
+   "sha256": "f5e52559f0c4330f3654e9d5258fcdfcbc1adbd873d11a1f77d8787e9e596828"
+  }
+ },
+ "gate": {
+  "data_files_scanned": 170,
+  "files": 9,
+  "hits": 0,
+  "result": "PASS",
+  "scan_body_sha256": "a635c8a7d4dfe578c180e570997b15857176fa7c9caf1731741df313bc4490da",
+  "scanner_sha256": "00cdd2ed53d0465b6f607fd2736f5a7c608a470a33bedef7471816fb40271f85"
+ },
+ "records": {
+  "config_changes": 6,
+  "decisions": 69,
+  "deliveries": 1,
+  "delivery": 68,
+  "evaluations": 28,
+  "quota_readings": 20,
+  "snapshots": 8,
+  "tool_events": 3,
+  "turns": 3
+ },
+ "report_sha256": "e4e823b971e96955e25f50a51654030ca631548840131f6c5a9cae71d6b7ba4d",
+ "rollup": {
+  "kinds": {
+   "config_changes": {
+    "LEDGER_ROW": 6
+   },
+   "decisions": {
+    "ADJUDICATION_EVENT": 1,
+    "AGY_SLOT": 6,
+    "BLOCKER": 1,
+    "DISPOSITION_QUEUED": 1,
+    "DISPOSITION_RECORD": 1,
+    "OBLIGATION": 1,
+    "OBLIGATION_STALE": 2,
+    "PROFILE_FAILOVER": 2,
+    "PR_INVENTORY_REFRESH": 4,
+    "REFUSAL": 1,
+    "ROUTER_DISPATCH": 1,
+    "ROUTER_JOB": 1,
+    "ROUTING": 3,
+    "SCHEDULE_GRANT": 1,
+    "SCHEDULE_REFUSAL": 1,
+    "SIGNAL": 42
+   },
+   "deliveries": {
+    "PEER_RESULT": 1
+   },
+   "delivery": {
+    "DELIVERY_CLOSE": 1,
+    "DELIVERY_COMMENT": 1,
+    "DELIVERY_FINDING": 2,
+    "DELIVERY_ITEM": 2,
+    "DELIVERY_REGISTER": 20,
+    "DELIVERY_ROUTE": 42
+   },
+   "evaluations": {
+    "BUDGET_MODEL": 1,
+    "ITEM_BUDGET": 1,
+    "MEASURE_ROW": 2,
+    "QUOTA_WEIGHT": 22,
+    "ROLE_SCORECARD": 2
+   },
+   "flow": {},
+   "quota_readings": {
+    "QUOTA_READING": 20
+   },
+   "snapshots": {
+    "LIMITS": 1,
+    "POLICY": 1,
+    "QUOTA": 1,
+    "ROLE_CONFIG": 4,
+    "RUNTIME": 1
+   },
+   "tool_events": {
+    "TURN_TOOLS": 3
+   },
+   "turns": {
+    "TURN": 3
+   }
+  },
+  "roles": {
+   "router": {
+    "denials": 0,
+    "failed": 0,
+    "failed_tokens": 0,
+    "launched": 2,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 2,
+    "tokens": 47720,
+    "tokens_per_useful": null,
+    "turns": 2,
+    "useful": 0
+   },
+   "sas": {
+    "denials": 0,
+    "failed": 0,
+    "failed_tokens": 0,
+    "launched": 1,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 1,
+    "tokens": 81380,
+    "tokens_per_useful": null,
+    "turns": 1,
+    "useful": 0
+   }
+  }
+ },
+ "schema_version": 1,
+ "total_records": 206
+}

@@ -63,6 +63,14 @@
    "description": "transport family (agy, claude, codex)",
    "type": "string"
   },
+  "finish_outcome": {
+   "description": "S780 outcome of the finish of a PAO/SAS turn cut at its tool budget or time (ANSWERED, INSUFFICIENT_EVIDENCE, REFUSED, RESUME_UNAVAILABLE, NO_ANCHOR, ...)",
+   "type": "string"
+  },
+  "finish_tokens": {
+   "description": "S780 tokens of that finish turn (the resumed conversation) (unit: tokens)",
+   "type": "integer"
+  },
   "from_family": {
    "description": "family before the switch",
    "type": "string"

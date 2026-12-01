@@ -22,9 +22,15 @@
   },
   "kind": {
    "enum": [
+    "BUDGET_MODEL",
+    "CONVERGENCE_SLOTS",
+    "FINDING_BAND",
+    "ITEM_BUDGET",
     "MEASURE_ROW",
     "QUOTA_WEIGHT",
-    "ROLE_SCORECARD"
+    "REVIEW_WINDOW",
+    "ROLE_SCORECARD",
+    "STOP_LOSS_WOULD"
    ]
   },
   "limit_category": {

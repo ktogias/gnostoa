@@ -145,7 +145,9 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 
 | kind | meaning |
 |---|---|
-| AGY_SLOT | one S744 turn-slot event of an AGY profile (SLOT_ACQUIRED, SLOT_RELEASED, SLOT_QUEUED): slot, slots in use, others running, wait and hold seconds, overlap |
+| ADJUDICATION_EVENT | one S773 adjudication controller event (queued, returned, carried, Owner asked or retried, reply refused) |
+| ADJUDICATION_TURN | one S773 finding-adjudication turn consumed (stage, items, upheld, read budget, timeout, duration, tokens) |
+| AGY_SLOT | one S744 turn-slot event of an AGY profile (SLOT_ACQUIRED, SLOT_RELEASED, SLOT_QUEUED; S785: SLOT_REFUSED): slot, slots in use, others running, wait and hold seconds, overlap; S785: the job kind, the reserved weekly percent, its turn tokens and estimator, a refusal's reason and reading; S792: the S2 launch admission's shadow decision (s2_decision ADMIT, WOULD_REFUSE, UNDECLARED or FAULT, its rule, code, detail, node, item, input digest, the turn tokens a would-refusal saves, observations, item budget share, latency) |
 | BLOCKER | one role blocker record (daily cap, quota, provider) |
 | BREAKER | one quota-group breaker state |
 | CAP_HELD | one S713 role daily cap (turns or tokens) that holds a PENDING input (role, cap, count, held inputs, oldest input age, reset), once per role, day and cap |
@@ -154,6 +156,8 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | CONTINUATION_DEFERRED | one S705 custody continuation held by the day or item request bound (once per episode, reason and day) |
 | CONTINUATION_EXHAUSTED | one S772 episode whose unserved continuations reached capacity_retries in a row (count, cause): escalated once |
 | CONTINUATION_RETRIED | one S772 custody re-ask of an unserved continuation (attempt, the unserved cause, capacity BACK or BACKOFF_ELAPSED) or the one resumed repair of a correction-exhausted journal (REPAIR_RESUME, reopen status) |
+| CONVERGENCE_COMPILED | one S788 Router job on a chain end compiled into its envelope by the review convergence table instead of a model turn (rule, finding ids, operations, unresolved threads, tokens avoided) |
+| CONVERGENCE_ROUTED | one S788 chain end the review convergence table left to the Router (the typed reason; unresolved threads read) |
 | CUSTODY | one input custody settlement |
 | DEPTH_TIER | the adaptive effort tier chosen for an Implementer turn |
 | DISPOSITION_CANDIDATE | one S694 disposition candidate (pull request, Work Item, typed triggers) |
@@ -186,12 +190,15 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | LANE_ROTATION | a lane or conversation rotation of an Implementer turn |
 | LIMIT_PROBE | one transport limit probe |
 | LIVENESS_COMPILED | one S750 controller liveness request compiled from verified facts instead of a Router turn (kind, rule, the custody state and reason it recorded) |
+| LIVENESS_DEFERRED | one S786 controller liveness request held at the ingress for its next read (PROVIDER_UNREAD; reads, deferred seconds, the age of the provider view): no Router turn, asked again on the next cycle |
 | LIVENESS_ROUTED | one S750 controller liveness request routed to the Router (kind, the typed reason it was not compiled, provider read) |
 | MODEL_SWITCH | a transport family switch for an Implementer turn |
 | OBLIGATION | one S692 goal custody obligation transition (previous state, state, reason, rule) |
 | OBLIGATION_STALE | one S772 ACTIVE obligation with no live step whose chain end stayed undecided for stale_seconds (reason, idle time; once per episode, reason and UTC day) |
 | OWNER_ESCALATION | one Owner escalation ledger request (latest version) |
 | PROFILE_FAILOVER | one S690 profile failover or failback decision (primary, from and to profile, reading) |
+| PROGRESS_COALESCED | one S781 merge of the open progress obligations of one target into its asker, asked as one Router question (attempt: obligations merged) |
+| PROGRESS_SUPERSEDED | one S781 S52 progress obligation with no bound scope discharged with no Router question: every source superseded (reason HEAD_MOVED or TARGET_CLOSED, rule: the newer fact that covered it, attempt: its sources) |
 | PR_CARD_READ | one S718 controller card read of an open pull request the portfolio ledger had no current read of (pull request, head, GETs, lines, reviewable lines, files) |
 | PR_CARD_READ_FAILED | one S718 controller card read that failed (pull request, head, GETs, attempt; FINAL when the attempts are spent) |
 | PR_INVENTORY_REFRESH | one S705 poll-cycle read of the open pull requests while the observer scope was stale (complete, count, scope age) |
@@ -234,6 +241,8 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | attempt_lanes | strings |  | lane of each model attempt, in order |
 | attempts | integer |  | attempts recorded |
 | batch_action | string |  | S705 operation_action prefix of the route's one batched commit (the push freeze's typed exception) |
+| batch_items | integer |  | S796 non-blocking findings a SAS adjudication turn settled in its head's batch |
+| batch_upheld | integer |  | S796 batch findings that turn deferred to the owning Work Item (the rest took the full path) |
 | behind_ref | string |  | S705 what a refused operation waits behind (pr:N, DECISION, WIP_LIMIT, a held subject) |
 | blocker_kind | string |  | blocker kind |
 | brake | string |  | typed brake reason |
@@ -249,6 +258,10 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | contenders | integer |  | S692 ready Work Items when the grant was decided |
 | context_last_request | integer | tokens | context tokens of the lane last request at the gate |
 | context_median | integer | tokens | median context tokens per call of the lane at the gate |
+| conversation_arm | string |  | S765 the conversation-reuse A/B arm in force for that turn (REUSE, FRESH; none outside the A/B) |
+| conversation_jobs | integer |  | S765 earlier jobs of the conversation that turn resumed |
+| conversation_mode | string |  | S765/S782 the agy conversation of that turn (REUSED, FRESH, OFF; the cut turn's for a finish) |
+| conversation_reason | string |  | S765/S782 why that turn did not resume a conversation (NO_RECORD, SCOPE, SOURCES, ITEMS, HISTORY, IDLE, REFUSED, UNSETTLED, ...) |
 | costs | integers | tokens | expected cost per tier |
 | coverage | string |  | continuation frontier coverage |
 | criterion | string |  | merge criterion |
@@ -264,7 +277,7 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | end_class | string |  | S692 class of a chain end (INFRASTRUCTURE, MODEL_CAPACITY, DECISION) |
 | episode | string |  | digest of the episode id |
 | error_class | string |  | typed class of an error (code, exception name or TEXT_<digest>) |
-| escalation_class | string |  | typed escalation class |
+| escalation_class | string |  | S776 the failure class behind a retry's routing floor (only JUDGEMENT escalates; PATH, SHAPE, OTHER keep the tier) |
 | escalation_denied | string |  | why an escalation was denied |
 | escalation_kind | string |  | escalation kind |
 | evidence | strings |  | evidence sources the dispatch names |
@@ -275,6 +288,9 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | failure_causes | counts | attempts | failed attempts per cause |
 | family | string |  | transport family (agy, claude, codex) |
 | final_reason | string |  | typed final reason |
+| finding_class | string |  | S780 finding class of a finding-adjudication turn's items (KNOWLEDGE, CODE, MIXED): its per-class read measure |
+| finish_outcome | string |  | S780 outcome of the finish of a PAO/SAS turn cut at its tool budget or time (ANSWERED, INSUFFICIENT_EVIDENCE, REFUSED, RESUME_UNAVAILABLE, NO_ANCHOR, ...) |
+| finish_tokens | integer | tokens | S780 tokens of that finish turn (the resumed conversation) |
 | first_lane | string |  | lane key the routing decision chose |
 | freeze_release | string |  | S705 how a push freeze ended (BATCH_PUBLISHED, ROUTER_RELEASE, SUBJECT_CLOSED, EXPIRED) |
 | from_family | string |  | family before the switch |
@@ -285,6 +301,7 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | guess | integer |  | first-guess tier |
 | head | string |  | commit sha (public) |
 | held_s | number | s | S692 time a slot grant was held before it ended |
+| history_tokens | integer | tokens | S765 context tokens of the conversation that turn resumed, before it |
 | idle_s | number | s | S692 time an ACTIVE obligation had no live next step when its chain end was found |
 | input_type | string |  | typed input type |
 | items | integer |  | assignment items of the job |
@@ -350,6 +367,7 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | running_item | string |  | S692 Work Item whose turn ran when the grant was decided |
 | safeguard | string |  | safeguard name |
 | same_body | boolean |  | S698 a retried decision request renders the same body as the refused one |
+| sized_timeout_s | number | s | S773 the timeout sized to a finding-adjudication turn's tool budget |
 | source_pr | integer |  | S693 original pull request a carrier carries |
 | source_role | string |  | role that produced the input |
 | stall_kind | string |  | stall detector kind |
@@ -365,10 +383,16 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | terminal_reason | string |  | typed terminal reason |
 | tier | integer |  | adaptive effort tier chosen (0 = base) |
 | tier_reason | string |  | why the tier was chosen (BASE, ESCALATE_AFTER_STALL, ...) |
+| timeout_s | number | s | S773 the effective timeout of a finding-adjudication turn (after the cycle deadline) |
 | to_state | string |  | S692 obligation state after a transition (ACTIVE, WAITING, PARKED, DONE) |
+| tokens_with_cache | integer | tokens | S784 that turn's provider total plus its cache reads (a resumed conversation re-reads its history on every request) |
 | tool_reads | integer |  | S698 provider reads the disposition turn prompt allows (0 = answer with no tool call) |
 | transport | string |  | transport of the turn (agy, claude-print, codex-exec, *-resume) |
+| turn_tokens | integer | tokens | S773 tokens of one finding-adjudication turn |
+| turn_tools | integer |  | S775 tool calls of one finding-adjudication turn (its batch sizing reads them) |
+| turn_usage | tokens | tokens | S784 tokens of one finding-adjudication turn by kind (input, cache_read, output, thinking; total: the provider's, without cache reads), its finish and cut turn included |
 | unlaunched_retries | integer |  | failed turns that did no model work and spent no model attempt (S691) |
+| upheld | integer |  | S773 verdicts of a finding-adjudication turn that upheld the settlement |
 | version | string |  | version of the deciding rule |
 | wait_s | number | s | S692 time a Work Item has waited ready for the Implementer slot |
 
@@ -396,6 +420,8 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | error_class | string |  | typed class of an error (code, exception name or TEXT_<digest>) |
 | failure_causes | counts | attempts | failed attempts per cause |
 | family | string |  | transport family (agy, claude, codex) |
+| finish_outcome | string |  | S780 outcome of the finish of a PAO/SAS turn cut at its tool budget or time (ANSWERED, INSUFFICIENT_EVIDENCE, REFUSED, RESUME_UNAVAILABLE, NO_ANCHOR, ...) |
+| finish_tokens | integer | tokens | S780 tokens of that finish turn (the resumed conversation) |
 | from_family | string |  | family before the switch |
 | gate_decision | string |  | wake-gate decision of the receipt |
 | head | string |  | commit sha (public) |
@@ -495,9 +521,15 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 
 | kind | meaning |
 |---|---|
+| BUDGET_MODEL | S794 shadow: the per-window cost and item budget from the agy_budget per-kind medians (work_item_budget), with each part's basis and the attributed tokens |
+| CONVERGENCE_SLOTS | S794 shadow: the would-be convergence slots (convergence_slots): K, active and frozen pull requests, status counts, closeness ranking |
+| FINDING_BAND | S794 shadow: one adjudicated finding's origin (CANDIDATE, NON_CANDIDATE, superseded) and its would-be triage band and reason (finding_triage) |
+| ITEM_BUDGET | S794 shadow: one work item's spend against its budget (tokens, turns, share, OK, WARN or STOP) |
 | MEASURE_ROW | daily measure table row per role, model and effort (telemetry_report.measure) |
 | QUOTA_WEIGHT | S700 estimated quota points per million tokens of one model (no model: all models pooled, with the token-kind fit) on one profile, quota group and limit window (telemetry_report.quota_weights): estimate, 90% interval, weight relative to the most used model, status, data still needed |
+| REVIEW_WINDOW | S794 shadow: one declared candidate head of a pull request (review_window): ordinal, current, OPEN or CLOSED, reviewers requested and their outcomes |
 | ROLE_SCORECARD | S683 role effectiveness scorecard numbers per role (role_effectiveness.report, live window) |
+| STOP_LOSS_WOULD | S794 shadow: a work item that would get the Owner stop-loss item (WARN: SLICE, CLOSE or CONTINUE) or be frozen until the answer (STOP) |
 
 | field | type | unit | meaning |
 |---|---|---|---|

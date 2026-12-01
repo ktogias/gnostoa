@@ -8,6 +8,7 @@ Runs on a checkout of the telemetry branch (this file is published there as anal
 It reads telemetry/v1/YYYY/MM/DD/<stream>.jsonl, keeps the latest version of every mutable entity (records that carry
 an `entity` key: a Router job, a peer result, an Implementer receipt, an escalation, a hold), and prints:
 
+0. S794 the primary metric: merges per day and tokens per merge (primary_metric below);
 1. tokens per useful result per role, model and effort;
 2. denial and stop rates per role, with the denied programs and shapes and the typed stop reasons;
 3. loop counts: turns with a loop flag, and inputs that took many turns;
@@ -342,25 +343,31 @@ def quota_groups(data):
     return {}
 
 
-def token_basis(data):
+def token_basis(data, by=None):
     """Per usage stream: whether cache_read is part of input and thinking part of output, read from the data itself (a
-    stream in which any record has cache_read > input counts cache reads apart from input; the same for thinking)."""
+    stream in which any record has cache_read > input counts cache reads apart from input; the same for thinking).
+    S794: with `by` (a record field, e.g. 'transport'), the same fit per (stream, value of that field) as well: one
+    stream mixes providers that count cache reads inside input (codex) and apart from it (agy, claude)."""
     out = {}
     for stream, kind in USAGE_STREAMS.items():
-        cache, thinking = {'records': 0, 'apart': 0}, {'records': 0, 'apart': 0}
+        empty = lambda: ({'records': 0, 'apart': 0}, {'records': 0, 'apart': 0})  # noqa: E731
+        groups = {stream: empty()}  # a stream without records still has its (default) rule
         for record in data.get(stream, []):
             tokens = record.get('tokens') if record.get('kind') == kind else None
             if not isinstance(tokens, dict):
                 continue
-            if tokens.get('cache_read') and 'input' in tokens:
-                cache['records'] += 1
-                cache['apart'] += tokens['cache_read'] > tokens['input']
-            if tokens.get('thinking') and 'output' in tokens:
-                thinking['records'] += 1
-                thinking['apart'] += tokens['thinking'] > tokens['output']
-        out[stream] = {'cache_read_in_input': cache['apart'] == 0, 'cache_records': cache['records'], 'cache_apart': cache['apart'],
-                       'thinking_in_output': thinking['apart'] == 0, 'thinking_records': thinking['records'],
-                       'thinking_apart': thinking['apart']}
+            for key in ((stream,) + (((stream, record.get(by)),) if by else ())):
+                cache, thinking = groups.setdefault(key, empty())
+                if tokens.get('cache_read') and 'input' in tokens:
+                    cache['records'] += 1
+                    cache['apart'] += tokens['cache_read'] > tokens['input']
+                if tokens.get('thinking') and 'output' in tokens:
+                    thinking['records'] += 1
+                    thinking['apart'] += tokens['thinking'] > tokens['output']
+        for key, (cache, thinking) in groups.items():
+            out[key] = {'cache_read_in_input': cache['apart'] == 0, 'cache_records': cache['records'],
+                        'cache_apart': cache['apart'], 'thinking_in_output': thinking['apart'] == 0,
+                        'thinking_records': thinking['records'], 'thinking_apart': thinking['apart']}
     return out
 
 
@@ -381,15 +388,52 @@ def usage_events(data, groups, basis=None):
             total = tokens.get('total') or 0
             if t is None or total <= 0:
                 continue
-            cache = tokens.get('cache_read') or 0
-            thinking = tokens.get('thinking') or 0
-            fresh = max((tokens.get('input') or 0) - (cache if rule.get('cache_read_in_input', True) else 0), 0)
-            output = max((tokens.get('output') or 0) - (thinking if rule.get('thinking_in_output', True) else 0), 0)
             out.append({'t': t, 'profile': record['profile'], 'model': record['model'],
                         'group': groups.get(record['model'], record['model']), 'total': total, 'stream': stream,
-                        'role': _subject(record, 'role'),
-                        'kinds': {'fresh_input': fresh, 'cache_read': cache, 'output': output, 'thinking': thinking}})
+                        'role': _subject(record, 'role'), 'kinds': token_kinds(tokens, rule)})
     return sorted(out, key=lambda e: e['t'])
+
+
+def token_kinds(tokens, rule):
+    """{fresh_input, cache_read, output, thinking} of one usage record under its stream's token_basis rule (cache reads
+    taken out of input, thinking out of output, where the stream counts them inside)."""
+    cache = tokens.get('cache_read') or 0
+    thinking = tokens.get('thinking') or 0
+    fresh = max((tokens.get('input') or 0) - (cache if (rule or {}).get('cache_read_in_input', True) else 0), 0)
+    output = max((tokens.get('output') or 0) - (thinking if (rule or {}).get('thinking_in_output', True) else 0), 0)
+    return {'fresh_input': fresh, 'cache_read': cache, 'output': output, 'thinking': thinking}
+
+
+def fresh_tokens(tokens, rule):
+    """S794: the non-cache tokens of one usage record (fresh input + output + thinking, token_kinds); 0 without usage."""
+    if not isinstance(tokens, dict):
+        return 0
+    kinds = token_kinds(tokens, rule)
+    return kinds['fresh_input'] + kinds['output'] + kinds['thinking']
+
+
+FIT_BY = 'transport'  # S794: the record field the cache/thinking fit is refined by (each transport reports usage its own way)
+
+
+def fresh_usage(data):
+    """S794: [(stream, record, fresh tokens)] of every launched TURN and started IMPLEMENTER_TURN: the one token sum of
+    the primary metric and the work item budgets. Each record's rule is its (stream, transport) fit when that group shows
+    cache or thinking records, else its stream's (token_basis)."""
+    basis = token_basis(data or {}, by=FIT_BY)
+    out = []
+    for stream, kind in USAGE_STREAMS.items():
+        for record in (data or {}).get(stream) or ():
+            if (not isinstance(record, dict) or record.get('kind') != kind or record.get('launched') is False
+                    or record.get('turn_started') is False):
+                continue
+            group = basis.get((stream, record.get(FIT_BY))) or {}
+            rule = dict(basis.get(stream) or {})
+            if group.get('cache_records'):
+                rule['cache_read_in_input'] = group['cache_read_in_input']
+            if group.get('thinking_records'):
+                rule['thinking_in_output'] = group['thinking_in_output']
+            out.append((stream, record, fresh_tokens(record.get('tokens'), rule)))
+    return out
 
 
 def quota_series(data, groups):
@@ -801,11 +845,70 @@ def flow_lines(flow):
     return lines
 
 
+PRIMARY_ITEM = re.compile(r'(?:^|[:/-])pr[:-]([1-9][0-9]{0,9})(?![0-9])')
+
+
+def _ts(value):
+    try:
+        return dt.datetime.fromisoformat(str(value).replace('Z', '+00:00')).timestamp()
+    except ValueError:
+        return None
+
+
+def primary_metric(data):
+    """S794 (s3s4-design S4.3): the primary metric, merges per day and tokens per merge, over the loaded records.
+    merges   the pull requests whose S702 WIP_UNIT reached stage MERGED (first such record), in the loaded span;
+    tokens   fresh_usage: the non-cache tokens (fresh input + output + thinking under the per-stream and per-transport
+             token_basis fit) of every launched TURN and started IMPLEMENTER_TURN;
+             system tokens per merge = all of them over the merges (coordination included); tokens since the last merge
+             stays defined at zero merges; attributed tokens per merged pull request: its own turns (subject pr, or a
+             trigger key naming pr:N); `flow` is the latest S702 FLOW_DAILY cross-check (its own window)."""
+    merged = {}
+    for row in (data or {}).get('flow') or ():
+        if isinstance(row, dict) and row.get('kind') == 'WIP_UNIT' and row.get('unit_stage') == 'MERGED':
+            pr = _subject(row, 'pr')
+            if isinstance(pr, int) and (pr not in merged or str(row.get('ts')) < merged[pr]):
+                merged[pr] = str(row.get('ts'))
+    rows = []
+    for _stream, row, value in fresh_usage(data):  # the one shared token sum (fit per stream and transport)
+        pr = _subject(row, 'pr')
+        if not isinstance(pr, int):
+            found = PRIMARY_ITEM.search(str(_subject(row, 'input_key') or ''))
+            pr = int(found.group(1)) if found else None
+        rows.append((str(row.get('ts')), value, pr))
+    stamps = [t for t in (_ts(ts) for ts, _, _ in rows) if t is not None]
+    days = max(1.0, (max(stamps) - min(stamps)) / 86400) if stamps else None
+    total = sum(value for _, value, _ in rows)
+    last = max(merged.values()) if merged else None
+    daily = [r for r in (data or {}).get('flow') or () if isinstance(r, dict) and r.get('kind') == 'FLOW_DAILY']
+    flow = (sorted(daily, key=lambda r: str(r.get('ts')))[-1].get('metrics') or {}) if daily else {}
+    return {'merges': len(merged), 'merged_prs': sorted(merged), 'days': round(days, 2) if days else None,
+            'merges_per_day': round(len(merged) / days, 3) if days else None, 'tokens': total,
+            'tokens_per_merge': round(total / len(merged)) if merged else None, 'last_merge': last,
+            'tokens_since_last_merge': sum(v for ts, v, _ in rows if last is None or ts > last),
+            'attributed_per_merged_pr': {pr: sum(v for _, v, p in rows if p == pr) for pr in sorted(merged)},
+            'flow_throughput_merged_per_day': flow.get('throughput_merged_per_day'),
+            'flow_days_since_merge': flow.get('days_since_merge')}
+
+
+def primary_lines(primary):
+    """S794: the report's primary-metric lines ([] without records)."""
+    if not primary or not primary.get('days'):
+        return []
+    return ['Merges: %s in %s days (%s per day; S702 flow: %s per day, %s days since the last merge).' % (
+                primary['merges'], primary['days'], _fmt(primary['merges_per_day']),
+                _fmt(primary.get('flow_throughput_merged_per_day')), _fmt(primary.get('flow_days_since_merge'), 1)),
+            'Tokens: %s non-cache; per merge %s; since the last merge %s; per merged pull request %s.' % (
+                primary['tokens'], _fmt(primary['tokens_per_merge']), primary['tokens_since_last_merge'],
+                ', '.join('#%s %s' % kv for kv in primary['attributed_per_merged_pr'].items()) or '-')]
+
+
 def report(data, quota_params=None):
     return {'measure': measure(data), 'loops': loops(data), 'denials': denials_and_stops(data)[0],
             'stops': denials_and_stops(data)[1], 'deliveries': deliveries(data), 'decisions': decisions(data),
             'config_changes': config_changes(data), 'records': {s: len(r) for s, r in data.items()},
-            'quota': quota_weights(data, params=quota_params), 'flow': flow_report(data)}
+            'quota': quota_weights(data, params=quota_params), 'flow': flow_report(data),
+            'primary': primary_metric(data)}  # S794
 
 
 def _table(rows, columns):
@@ -817,8 +920,10 @@ def _table(rows, columns):
 
 def markdown(result, since=None, until=None):
     out = ['# Pilot telemetry report' + (' ' + (since or '...') + ' to ' + (until or '...') if since or until else ''), '',
-           'Records: ' + ', '.join('%s %d' % kv for kv in sorted(result['records'].items())), '',
-           '## 1. Tokens per useful result (role, model, effort)', '']
+           'Records: ' + ', '.join('%s %d' % kv for kv in sorted(result['records'].items())), '']
+    primary = primary_lines(result.get('primary'))  # S794
+    out += (['## 0. Primary metric: merges per day and tokens per merge', ''] + primary + ['']) if primary else []
+    out += ['## 1. Tokens per useful result (role, model, effort)', '']
     out += _table(result['measure'], ['role', 'model', 'effort', 'turns', 'success', 'failed', 'tokens', 'failed_tokens',
                                       'useful', 'tokens_per_useful', 'success_rate'])
     out += ['', '## 2. Denials and stops', '']

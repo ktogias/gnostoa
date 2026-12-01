@@ -43,6 +43,14 @@
    "description": "S705 operation_action prefix of the route's one batched commit (the push freeze's typed exception)",
    "type": "string"
   },
+  "batch_items": {
+   "description": "S796 non-blocking findings a SAS adjudication turn settled in its head's batch",
+   "type": "integer"
+  },
+  "batch_upheld": {
+   "description": "S796 batch findings that turn deferred to the owning Work Item (the rest took the full path)",
+   "type": "integer"
+  },
   "behind_ref": {
    "description": "S705 what a refused operation waits behind (pr:N, DECISION, WIP_LIMIT, a held subject)",
    "type": "string"
@@ -108,6 +116,22 @@
   "context_median": {
    "description": "median context tokens per call of the lane at the gate (unit: tokens)",
    "type": "integer"
+  },
+  "conversation_arm": {
+   "description": "S765 the conversation-reuse A/B arm in force for that turn (REUSE, FRESH; none outside the A/B)",
+   "type": "string"
+  },
+  "conversation_jobs": {
+   "description": "S765 earlier jobs of the conversation that turn resumed",
+   "type": "integer"
+  },
+  "conversation_mode": {
+   "description": "S765/S782 the agy conversation of that turn (REUSED, FRESH, OFF; the cut turn's for a finish)",
+   "type": "string"
+  },
+  "conversation_reason": {
+   "description": "S765/S782 why that turn did not resume a conversation (NO_RECORD, SCOPE, SOURCES, ITEMS, HISTORY, IDLE, REFUSED, UNSETTLED, ...)",
+   "type": "string"
   },
   "costs": {
    "description": "expected cost per tier (unit: tokens)",
@@ -181,7 +205,7 @@
    "type": "string"
   },
   "escalation_class": {
-   "description": "typed escalation class",
+   "description": "S776 the failure class behind a retry's routing floor (only JUDGEMENT escalates; PATH, SHAPE, OTHER keep the tier)",
    "type": "string"
   },
   "escalation_denied": {
@@ -233,6 +257,18 @@
    "description": "typed final reason",
    "type": "string"
   },
+  "finding_class": {
+   "description": "S780 finding class of a finding-adjudication turn's items (KNOWLEDGE, CODE, MIXED): its per-class read measure",
+   "type": "string"
+  },
+  "finish_outcome": {
+   "description": "S780 outcome of the finish of a PAO/SAS turn cut at its tool budget or time (ANSWERED, INSUFFICIENT_EVIDENCE, REFUSED, RESUME_UNAVAILABLE, NO_ANCHOR, ...)",
+   "type": "string"
+  },
+  "finish_tokens": {
+   "description": "S780 tokens of that finish turn (the resumed conversation) (unit: tokens)",
+   "type": "integer"
+  },
   "first_lane": {
    "description": "lane key the routing decision chose",
    "type": "string"
@@ -273,6 +309,10 @@
    "description": "S692 time a slot grant was held before it ended (unit: s)",
    "type": "number"
   },
+  "history_tokens": {
+   "description": "S765 context tokens of the conversation that turn resumed, before it (unit: tokens)",
+   "type": "integer"
+  },
   "idle_s": {
    "description": "S692 time an ACTIVE obligation had no live next step when its chain end was found (unit: s)",
    "type": "number"
@@ -287,6 +327,8 @@
   },
   "kind": {
    "enum": [
+    "ADJUDICATION_EVENT",
+    "ADJUDICATION_TURN",
     "AGY_SLOT",
     "BLOCKER",
     "BREAKER",
@@ -296,6 +338,8 @@
     "CONTINUATION_DEFERRED",
     "CONTINUATION_EXHAUSTED",
     "CONTINUATION_RETRIED",
+    "CONVERGENCE_COMPILED",
+    "CONVERGENCE_ROUTED",
     "CUSTODY",
     "DEPTH_TIER",
     "DISPOSITION_CANDIDATE",
@@ -328,12 +372,15 @@
     "LANE_ROTATION",
     "LIMIT_PROBE",
     "LIVENESS_COMPILED",
+    "LIVENESS_DEFERRED",
     "LIVENESS_ROUTED",
     "MODEL_SWITCH",
     "OBLIGATION",
     "OBLIGATION_STALE",
     "OWNER_ESCALATION",
     "PROFILE_FAILOVER",
+    "PROGRESS_COALESCED",
+    "PROGRESS_SUPERSEDED",
     "PR_CARD_READ",
     "PR_CARD_READ_FAILED",
     "PR_INVENTORY_REFRESH",
@@ -666,6 +713,10 @@
   "schema_version": {
    "const": 1
   },
+  "sized_timeout_s": {
+   "description": "S773 the timeout sized to a finding-adjudication turn's tool budget (unit: s)",
+   "type": "number"
+  },
   "source": {
    "additionalProperties": false,
    "properties": {
@@ -825,9 +876,17 @@
    "description": "why the tier was chosen (BASE, ESCALATE_AFTER_STALL, ...)",
    "type": "string"
   },
+  "timeout_s": {
+   "description": "S773 the effective timeout of a finding-adjudication turn (after the cycle deadline) (unit: s)",
+   "type": "number"
+  },
   "to_state": {
    "description": "S692 obligation state after a transition (ACTIVE, WAITING, PARKED, DONE)",
    "type": "string"
+  },
+  "tokens_with_cache": {
+   "description": "S784 that turn's provider total plus its cache reads (a resumed conversation re-reads its history on every request) (unit: tokens)",
+   "type": "integer"
   },
   "tool_reads": {
    "description": "S698 provider reads the disposition turn prompt allows (0 = answer with no tool call)",
@@ -849,6 +908,46 @@
     "DATE"
    ]
   },
+  "turn_tokens": {
+   "description": "S773 tokens of one finding-adjudication turn (unit: tokens)",
+   "type": "integer"
+  },
+  "turn_tools": {
+   "description": "S775 tool calls of one finding-adjudication turn (its batch sizing reads them)",
+   "type": "integer"
+  },
+  "turn_usage": {
+   "additionalProperties": false,
+   "description": "S784 tokens of one finding-adjudication turn by kind (input, cache_read, output, thinking; total: the provider's, without cache reads), its finish and cut turn included (unit: tokens)",
+   "minProperties": 1,
+   "properties": {
+    "cache_read": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "cache_write": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "input": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "output": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "thinking": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "total": {
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "type": "object"
+  },
   "units": {
    "additionalProperties": {
     "type": "string"
@@ -858,6 +957,10 @@
   },
   "unlaunched_retries": {
    "description": "failed turns that did no model work and spent no model attempt (S691)",
+   "type": "integer"
+  },
+  "upheld": {
+   "description": "S773 verdicts of a finding-adjudication turn that upheld the settlement",
    "type": "integer"
   },
   "version": {

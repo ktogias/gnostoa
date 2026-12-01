@@ -1,57 +1,232 @@
 {
- "collector_sha256": "01d45691247ecade3e9edbc0e8eae6762f0dfd3fa89f89d1f2af26acd07bd583",
+ "collector_sha256": "ea3a6123fc632785973742164bf027a0422e57781ff2c75e76961d43b69a3ed9",
  "collector_version": "s689-1",
- "data_through": "2026-11-30T00:00:21.030Z",
+ "data_through": "2026-11-30T23:59:59.000Z",
  "day": "2026-11-30",
  "dropped": {},
  "dropped_ids": {},
  "files": {
   "telemetry/v1/2026/11/30/config_changes.jsonl": {
-   "bytes": 1215,
-   "records": 3,
-   "sha256": "8aabf10d46e47151ff7a4dd362c8a03553a892bb3b7fc413f6bae39ede29357f"
+   "bytes": 49888,
+   "records": 78,
+   "sha256": "5206e602f4f1aa9e857dd2627ced736b148157b48b962c6a3309c85dce8223ad"
+  },
+  "telemetry/v1/2026/11/30/decisions.jsonl": {
+   "bytes": 1136742,
+   "records": 2236,
+   "sha256": "9b53aa6c8f99eac646cfd777a7696472c9292f051a4ff1624409ce45cd16df8c"
+  },
+  "telemetry/v1/2026/11/30/deliveries.jsonl": {
+   "bytes": 78534,
+   "records": 75,
+   "sha256": "44452d36913a974716d210819f79f674b335c64cd00c3f93df83b409bf863ba8"
+  },
+  "telemetry/v1/2026/11/30/delivery.jsonl": {
+   "bytes": 1593979,
+   "records": 1933,
+   "sha256": "e75f7e59c402587e794f4a0ce587fba579a6514ad6599c4949c637388b0f72f5"
+  },
+  "telemetry/v1/2026/11/30/evaluations.jsonl": {
+   "bytes": 76887,
+   "records": 123,
+   "sha256": "419681a87f632249106bffc5c2bbda33feec8145af2295c52612c8e2e12dc2ab"
+  },
+  "telemetry/v1/2026/11/30/flow.jsonl": {
+   "bytes": 27843,
+   "records": 37,
+   "sha256": "96286066567c601fd79ce408d293bd4637b1939bc49b562110484058432c8dbd"
+  },
+  "telemetry/v1/2026/11/30/quota_readings.jsonl": {
+   "bytes": 704115,
+   "records": 816,
+   "sha256": "890634570f59a80746c02087e061b6cf712bbf7cf39525c013093d81155991dd"
   },
   "telemetry/v1/2026/11/30/snapshots.jsonl": {
-   "bytes": 15731,
-   "records": 7,
-   "sha256": "de3c732f7b517adb9fb675c35950a9ab0e4b7b5deb19a072c799387662ec6a2d"
+   "bytes": 77904,
+   "records": 63,
+   "sha256": "239eee8649705780581308cec07f8cd301045a6988dc0d262b2ec2d9d037fdf7"
+  },
+  "telemetry/v1/2026/11/30/tool_events.jsonl": {
+   "bytes": 98116,
+   "records": 81,
+   "sha256": "bb1feb9344f8cdd4586af3de2defb3cd7410f674abf8d9f9ddb796286a133d53"
+  },
+  "telemetry/v1/2026/11/30/turns.jsonl": {
+   "bytes": 102290,
+   "records": 68,
+   "sha256": "f5e59393aa568e0beff4e04e6358306aac44842298c257d5fdbbebd60d4a5a5e"
   }
  },
  "gate": {
-  "data_files_scanned": 153,
-  "files": 2,
+  "data_files_scanned": 170,
+  "files": 10,
   "hits": 0,
   "result": "PASS",
   "scan_body_sha256": "a635c8a7d4dfe578c180e570997b15857176fa7c9caf1731741df313bc4490da",
   "scanner_sha256": "00cdd2ed53d0465b6f607fd2736f5a7c608a470a33bedef7471816fb40271f85"
  },
  "records": {
-  "config_changes": 3,
-  "snapshots": 7
+  "config_changes": 78,
+  "decisions": 2236,
+  "deliveries": 75,
+  "delivery": 1933,
+  "evaluations": 123,
+  "flow": 37,
+  "quota_readings": 816,
+  "snapshots": 63,
+  "tool_events": 81,
+  "turns": 68
  },
- "report_sha256": "95a69d838d691db05db3906cdf2148b07185fb5f6f58482908ce3b6d1a475f58",
+ "report_sha256": "e4e823b971e96955e25f50a51654030ca631548840131f6c5a9cae71d6b7ba4d",
  "rollup": {
   "kinds": {
    "config_changes": {
-    "LEDGER_ROW": 3
+    "INSTALL": 25,
+    "LANECTL_OP": 1,
+    "LEDGER_ROW": 52
    },
-   "decisions": {},
-   "deliveries": {},
-   "delivery": {},
-   "evaluations": {},
-   "flow": {},
-   "quota_readings": {},
+   "decisions": {
+    "ADJUDICATION_EVENT": 98,
+    "ADJUDICATION_TURN": 22,
+    "AGY_SLOT": 152,
+    "BLOCKER": 2,
+    "CHAIN_END": 12,
+    "CONTINUATION": 24,
+    "CUSTODY": 7,
+    "DEPTH_TIER": 21,
+    "DISPOSITION_DEFERRED": 1,
+    "DISPOSITION_QUEUED": 4,
+    "DISPOSITION_RECORD": 4,
+    "ESCALATION": 1,
+    "GRANT_SKIPPED": 41,
+    "IMPLEMENTER_GATE": 22,
+    "INGRESS_HELD": 57,
+    "INGRESS_RELEASED": 29,
+    "LANE_ROTATION": 21,
+    "LIVENESS_COMPILED": 10,
+    "LIVENESS_ROUTED": 16,
+    "OBLIGATION": 27,
+    "OBLIGATION_STALE": 7,
+    "OWNER_ESCALATION": 4,
+    "PROFILE_FAILOVER": 215,
+    "PROGRESS_COALESCED": 12,
+    "PROGRESS_SUPERSEDED": 13,
+    "PR_CARD_READ": 2,
+    "PR_INVENTORY_REFRESH": 157,
+    "REFUSAL": 4,
+    "ROUTER_DISPATCH": 31,
+    "ROUTER_JOB": 28,
+    "ROUTING": 68,
+    "SCHEDULE_GRANT": 23,
+    "SCHEDULE_GRANT_END": 22,
+    "SCHEDULE_REFUSAL": 1,
+    "SIGNAL": 937,
+    "STALL": 118
+   },
+   "deliveries": {
+    "IMPLEMENTER_TURN": 19,
+    "PEER_RESULT": 25
+   },
+   "delivery": {
+    "DELIVERY_CLOSE": 4,
+    "DELIVERY_COMMENT": 12,
+    "DELIVERY_FINDING": 6,
+    "DELIVERY_ITEM": 23,
+    "DELIVERY_REGISTER": 617,
+    "DELIVERY_ROUTE": 1238,
+    "OWNER_QUEUE": 24,
+    "OWNER_QUEUE_ITEM": 9
+   },
+   "evaluations": {
+    "BUDGET_MODEL": 1,
+    "CONVERGENCE_SLOTS": 1,
+    "FINDING_BAND": 27,
+    "ITEM_BUDGET": 40,
+    "MEASURE_ROW": 5,
+    "QUOTA_WEIGHT": 22,
+    "REVIEW_WINDOW": 25,
+    "STOP_LOSS_WOULD": 2
+   },
+   "flow": {
+    "FLOW_DAILY": 1,
+    "WIP_SNAPSHOT": 18,
+    "WIP_TRANSITION": 4,
+    "WIP_UNIT": 14
+   },
+   "quota_readings": {
+    "QUOTA_READING": 816
+   },
    "snapshots": {
-    "LIMITS": 1,
+    "LIMITS": 3,
     "POLICY": 1,
+    "QUOTA": 54,
     "ROLE_CONFIG": 4,
     "RUNTIME": 1
    },
-   "tool_events": {},
-   "turns": {}
+   "tool_events": {
+    "GOVERNOR": 17,
+    "TOOL_STOP": 4,
+    "TURN_TOOLS": 60
+   },
+   "turns": {
+    "TURN": 68
+   }
   },
-  "roles": {}
+  "roles": {
+   "implementer": {
+    "denials": 0,
+    "failed": 1,
+    "failed_tokens": 65542,
+    "launched": 16,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 15,
+    "tokens": 950933,
+    "tokens_per_useful": 59433,
+    "turns": 16,
+    "useful": 16
+   },
+   "pao": {
+    "denials": 0,
+    "failed": 8,
+    "failed_tokens": 473010,
+    "launched": 20,
+    "loop_flags": 0,
+    "stops": 4,
+    "success": 16,
+    "tokens": 1738726,
+    "tokens_per_useful": null,
+    "turns": 24,
+    "useful": 0
+   },
+   "router": {
+    "denials": 0,
+    "failed": 2,
+    "failed_tokens": 0,
+    "launched": 30,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 30,
+    "tokens": 1164197,
+    "tokens_per_useful": 83157,
+    "turns": 32,
+    "useful": 14
+   },
+   "sas": {
+    "denials": 0,
+    "failed": 2,
+    "failed_tokens": 0,
+    "launched": 10,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 10,
+    "tokens": 610533,
+    "tokens_per_useful": null,
+    "turns": 12,
+    "useful": 0
+   }
+  }
  },
  "schema_version": 1,
- "total_records": 10
+ "total_records": 5510
 }
