@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import os
 import subprocess  # nosec B404 -- spawns trusted git executable with isolated_git_env and bounded_process.drain
 import time
@@ -128,10 +127,7 @@ def _drain_git_process(
             cap=cap,
         )
     finally:
-        if process.poll() is None:
-            process.kill()
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                process.wait(timeout=5)
+        bounded_process.reap(process, timeout=5)
         if process.stdout is not None:
             process.stdout.close()
         if process.stderr is not None:

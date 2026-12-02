@@ -170,6 +170,35 @@ class IsolatedGitEnvTests(unittest.TestCase):
         fake_process.stdout.close.assert_called_once_with()
         fake_process.stderr.close.assert_called_once_with()
 
+    def test_run_isolated_git_reap_error_does_not_skip_wait_or_close(self) -> None:
+        from unittest import mock
+
+        from tools.trusted_execution import run_isolated_git
+
+        fake_process = mock.MagicMock()
+        fake_process.poll.return_value = None
+        fake_process.kill.side_effect = OSError("kill failed")
+        fake_process.stdout = mock.MagicMock()
+        fake_process.stderr = mock.MagicMock()
+
+        with (
+            mock.patch(
+                "tools.trusted_execution.subprocess.Popen",
+                return_value=fake_process,
+            ),
+            mock.patch(
+                "tools.trusted_execution.bounded_process.drain",
+                side_effect=KeyboardInterrupt("interrupted"),
+            ),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            run_isolated_git(["--version"], cwd=Path.cwd(), timeout=15.0)
+
+        fake_process.kill.assert_called_once_with()
+        fake_process.wait.assert_called_once_with(timeout=5)
+        fake_process.stdout.close.assert_called_once_with()
+        fake_process.stderr.close.assert_called_once_with()
+
 
 if __name__ == "__main__":
     unittest.main()
