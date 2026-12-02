@@ -322,15 +322,10 @@ def limit_window(label):
 
 def category_group(category, groups):
     """The quota group (config.json model_quota_groups values) a printed quota category stands for: the group every word
-    of whose name is a word of the category, the one with the most words; None when there is none or a tie."""
-    if not category or not isinstance(groups, dict):
-        return None
-    words = set(_words(category))
-    found = sorted(((len(_words(g)), g) for g in set(groups.values()) if isinstance(g, str) and _words(g)
-                    and set(_words(g)) <= words), reverse=True)
-    if not found or (len(found) > 1 and found[0][0] == found[1][0]):
-        return None
-    return found[0][1]
+    of whose name is a word of the category, the one with the most words; None when there is none or a tie. S808: the
+    one rule of quota_groups.category_group (agy_budget's admissions read the same)."""
+    import quota_groups
+    return quota_groups.category_group(category, groups.values()) if isinstance(groups, dict) else None
 
 
 def quota_groups(data):

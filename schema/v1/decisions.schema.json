@@ -67,6 +67,10 @@
    "description": "S693 branch of the pilot namespace (agent/<work-item>-<slug>)",
    "type": "string"
   },
+  "candidate_items": {
+   "description": "Candidate batch size (unit: count)",
+   "type": "integer"
+  },
   "capacity_hold": {
    "description": "typed capacity hold reason",
    "type": "string"
@@ -223,9 +227,17 @@
    },
    "type": "array"
   },
+  "evidence_scope": {
+   "description": "Evidence comparison scope (unit: id)",
+   "type": "string"
+  },
   "existing_pr": {
    "description": "S701 the pull request an admitted open reconciles (the carrier already open)",
    "type": "integer"
+  },
+  "experiment_arm": {
+   "description": "Evidence or scheduling experiment arm (unit: code)",
+   "type": "string"
   },
   "explore": {
    "description": "the routing decision explored",
@@ -273,6 +285,14 @@
    "description": "lane key the routing decision chose",
    "type": "string"
   },
+  "first_step_cache_read_tokens": {
+   "description": "Final launch first cache input (unit: tokens)",
+   "type": "integer"
+  },
+  "first_step_input_tokens": {
+   "description": "Final launch first input (unit: tokens)",
+   "type": "integer"
+  },
   "freeze_release": {
    "description": "S705 how a push freeze ended (BATCH_PUBLISHED, ROUTER_RELEASE, SUBJECT_CLOSED, EXPIRED)",
    "type": "string"
@@ -316,6 +336,14 @@
   "idle_s": {
    "description": "S692 time an ACTIVE obligation had no live next step when its chain end was found (unit: s)",
    "type": "number"
+  },
+  "initial_step_cache_read_tokens": {
+   "description": "Initial launch first cache input (unit: tokens)",
+   "type": "integer"
+  },
+  "initial_step_input_tokens": {
+   "description": "Initial launch first input (unit: tokens)",
+   "type": "integer"
   },
   "input_type": {
    "description": "typed input type",
@@ -374,6 +402,9 @@
     "LIVENESS_COMPILED",
     "LIVENESS_DEFERRED",
     "LIVENESS_ROUTED",
+    "MERGE_READY_COMPILED",
+    "MERGE_READY_EMITTED",
+    "MERGE_READY_ROUTED",
     "MODEL_SWITCH",
     "OBLIGATION",
     "OBLIGATION_STALE",
@@ -456,6 +487,10 @@
    "description": "typed numeric or code facts of the source row",
    "type": "object"
   },
+  "minimum_window_s": {
+   "description": "Minimum remaining execution window (unit: seconds)",
+   "type": "integer"
+  },
   "model": {
    "description": "model id the turn ran on (requested model)",
    "type": "string"
@@ -508,6 +543,10 @@
    "description": "S692 operations of other Work Items while the granted item waited",
    "type": "integer"
   },
+  "physical_launches": {
+   "description": "Identified physical launches (unit: count)",
+   "type": "integer"
+  },
   "plan_family": {
    "description": "transport family the gate planned",
    "type": "string"
@@ -535,6 +574,10 @@
   "profile": {
    "description": "CLI credential profile alias of the lane (A, A2, B, C)",
    "type": "string"
+  },
+  "prompt_bytes_saved": {
+   "description": "Rendered prompt bytes saved (unit: bytes)",
+   "type": "integer"
   },
   "publication_mode": {
    "description": "S693 open mode (WORK_ITEM: an admitted Work Item from main; CARRIER: an Owner-decided carrier)",
@@ -657,6 +700,10 @@
   "request_kind": {
    "description": "S692 kind of a custody continuation (CHAIN_ENDED_UNDECIDED, SLOT_GRANTED)",
    "type": "string"
+  },
+  "requested_items": {
+   "description": "Assigned adjudication items (unit: count)",
+   "type": "integer"
   },
   "required_approvers": {
    "description": "required approvers",
@@ -908,6 +955,10 @@
     "DATE"
    ]
   },
+  "turn_id": {
+   "description": "Exact adjudication assignment measurement identity (unit: id)",
+   "type": "string"
+  },
   "turn_tokens": {
    "description": "S773 tokens of one finding-adjudication turn (unit: tokens)",
    "type": "integer"
@@ -962,6 +1013,10 @@
   "upheld": {
    "description": "S773 verdicts of a finding-adjudication turn that upheld the settlement",
    "type": "integer"
+  },
+  "usage_coverage": {
+   "description": "Primary launch coverage (unit: code)",
+   "type": "string"
   },
   "version": {
    "description": "version of the deciding rule",
