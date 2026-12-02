@@ -66,7 +66,15 @@ class ProgressOwnerTests(unittest.TestCase):
         equal_order_conflict = p.Source(
             "scope", None, "equal", "g1", True, ("reader-a", 2)
         )
-        for incoming in (missing, other_epoch, equal_order_conflict):
+        equal_gen_equal_order_conflict = p.Source(
+            "scope", None, "equal-same-gen", "g2", True, ("reader-a", 2)
+        )
+        for incoming in (
+            missing,
+            other_epoch,
+            equal_order_conflict,
+            equal_gen_equal_order_conflict,
+        ):
             with self.subTest(incoming=incoming):
                 current, added, pending = p.merge_sources((held,), (incoming,))
                 self.assertFalse(added)

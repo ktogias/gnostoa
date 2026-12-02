@@ -66,7 +66,8 @@ def _held_category_needs_refresh(
     return any(
         s.fingerprint != source.fingerprint
         and _same_generation(source, s)
-        and _newer(source.observed, s.observed) is None
+        and not _newer(source.observed, s.observed)
+        and not _newer(s.observed, source.observed)
         for s in same_category
     )
 
