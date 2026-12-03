@@ -1,0 +1,164 @@
+{
+ "collector_sha256": "68f7d88318f322c98b7e85f4201bee02088ce41eb14d399c655181e883e31ea5",
+ "collector_version": "s689-1",
+ "data_through": "2026-12-03T00:20:00.621Z",
+ "day": "2026-12-03",
+ "dropped": {},
+ "dropped_ids": {},
+ "files": {
+  "telemetry/v1/2026/12/03/config_changes.jsonl": {
+   "bytes": 16824,
+   "records": 12,
+   "sha256": "a73c4936e7e8e7715d7bea3dc5bbdb303708d6d287b9673d09c2e30a8d308199"
+  },
+  "telemetry/v1/2026/12/03/decisions.jsonl": {
+   "bytes": 67169,
+   "records": 127,
+   "sha256": "15e669b8e42b4f8192b0d3eee569be8add02e238329adc7ab91e6cf18f968209"
+  },
+  "telemetry/v1/2026/12/03/deliveries.jsonl": {
+   "bytes": 1771,
+   "records": 2,
+   "sha256": "d81dec6e391c4471272c72254874ab4fb0f5992519c4ae72ff93667c6e28e246"
+  },
+  "telemetry/v1/2026/12/03/delivery.jsonl": {
+   "bytes": 44638,
+   "records": 54,
+   "sha256": "720c068f48b536e63235ab650b0408643beeedf01f102b1ba5b49e65ba74c0a4"
+  },
+  "telemetry/v1/2026/12/03/evaluations.jsonl": {
+   "bytes": 36059,
+   "records": 46,
+   "sha256": "96695aadb1a3f116788be165d0091ada1a859829eab2400058443035c939c532"
+  },
+  "telemetry/v1/2026/12/03/flow.jsonl": {
+   "bytes": 12508,
+   "records": 24,
+   "sha256": "f20454f3294794c2878fd109f4dea5672d603c492f9d7bb48518cdbbc896b77e"
+  },
+  "telemetry/v1/2026/12/03/quota_readings.jsonl": {
+   "bytes": 8547,
+   "records": 11,
+   "sha256": "2ab84cedfb3cea92122eefe5cf5378dbc1b6f45a0640b242ea23cba9b780ac90"
+  },
+  "telemetry/v1/2026/12/03/snapshots.jsonl": {
+   "bytes": 76558,
+   "records": 20,
+   "sha256": "d1450b60d75fb269978cff523709c59fe46f8f67c94423e394a5c3a785030b9b"
+  },
+  "telemetry/v1/2026/12/03/tool_events.jsonl": {
+   "bytes": 2801,
+   "records": 2,
+   "sha256": "1f14481720372757649c6a99902623445218111d069aba3249684321ed4b44e4"
+  },
+  "telemetry/v1/2026/12/03/turns.jsonl": {
+   "bytes": 4052,
+   "records": 3,
+   "sha256": "ed047ddac7176b3ffe68d34cd29d0ccb7814a25d00e9c1186add43eb8dad980c"
+  }
+ },
+ "gate": {
+  "data_files_scanned": 191,
+  "files": 10,
+  "hits": 0,
+  "result": "PASS",
+  "scan_body_sha256": "a635c8a7d4dfe578c180e570997b15857176fa7c9caf1731741df313bc4490da",
+  "scanner_sha256": "00cdd2ed53d0465b6f607fd2736f5a7c608a470a33bedef7471816fb40271f85"
+ },
+ "records": {
+  "config_changes": 12,
+  "decisions": 127,
+  "deliveries": 2,
+  "delivery": 54,
+  "evaluations": 46,
+  "flow": 24,
+  "quota_readings": 11,
+  "snapshots": 20,
+  "tool_events": 2,
+  "turns": 3
+ },
+ "report_sha256": "95acc68832653a20186630baa5352509fe800565903a556e59f1e1a9426a2a7d",
+ "rollup": {
+  "kinds": {
+   "config_changes": {
+    "INSTALL": 2,
+    "LANECTL_OP": 8,
+    "LEDGER_ROW": 2
+   },
+   "decisions": {
+    "ADJUDICATION_EVENT": 17,
+    "ADJUDICATION_TURN": 2,
+    "AGY_SLOT": 4,
+    "BLOCKER": 1,
+    "CONVERGENCE_ROUTED": 3,
+    "CUSTODY": 2,
+    "INGRESS_HELD": 17,
+    "INGRESS_RELEASED": 10,
+    "OBLIGATION": 8,
+    "OBLIGATION_STALE": 3,
+    "PROFILE_FAILOVER": 4,
+    "PR_CARD_READ": 1,
+    "PR_INVENTORY_REFRESH": 5,
+    "ROUTING": 3,
+    "SCHEDULE_GRANT": 2,
+    "SCHEDULE_GRANT_END": 2,
+    "SIGNAL": 40,
+    "STALL": 3
+   },
+   "deliveries": {
+    "PEER_RESULT": 2
+   },
+   "delivery": {
+    "DELIVERY_COMMENT": 1,
+    "DELIVERY_ITEM": 1,
+    "DELIVERY_REGISTER": 17,
+    "DELIVERY_ROUTE": 34,
+    "OWNER_QUEUE": 1
+   },
+   "evaluations": {
+    "BUDGET_MODEL": 1,
+    "FINDING_BAND": 13,
+    "ITEM_BUDGET": 4,
+    "MEASURE_ROW": 1,
+    "QUOTA_WEIGHT": 22,
+    "ROLE_SCORECARD": 1
+   },
+   "flow": {
+    "WIP_DECISION": 24
+   },
+   "quota_readings": {
+    "QUOTA_READING": 11
+   },
+   "snapshots": {
+    "LIMITS": 11,
+    "POLICY": 1,
+    "QUOTA": 3,
+    "ROLE_CONFIG": 4,
+    "RUNTIME": 1
+   },
+   "tool_events": {
+    "TURN_TOOLS": 2
+   },
+   "turns": {
+    "TURN": 3
+   }
+  },
+  "roles": {
+   "sas": {
+    "denials": 0,
+    "failed": 1,
+    "failed_tokens": 0,
+    "launched": 2,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 2,
+    "tokens": 109600,
+    "tokens_per_useful": null,
+    "turns": 3,
+    "useful": 0
+   }
+  }
+ },
+ "schema_version": 1,
+ "total_records": 301
+}

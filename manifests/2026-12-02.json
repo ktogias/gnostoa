@@ -1,100 +1,225 @@
 {
  "collector_sha256": "68f7d88318f322c98b7e85f4201bee02088ce41eb14d399c655181e883e31ea5",
  "collector_version": "s689-1",
- "data_through": "2026-12-02T00:19:53.707Z",
+ "data_through": "2026-12-02T23:59:59.000Z",
  "day": "2026-12-02",
  "dropped": {},
  "dropped_ids": {},
  "files": {
   "telemetry/v1/2026/12/02/config_changes.jsonl": {
-   "bytes": 996,
-   "records": 2,
-   "sha256": "1038c80a0904262ca636656e7c5bb03cd548057f4e031661303573545de11a72"
+   "bytes": 161253,
+   "records": 180,
+   "sha256": "ab6f20b07efb14b8669371f4b3d0ce709179da95513ffc3f7e4d46917f128cb8"
   },
   "telemetry/v1/2026/12/02/decisions.jsonl": {
-   "bytes": 31069,
-   "records": 64,
-   "sha256": "819e7f946ee3ffadf124193dca09efb36661ff794c313035a3baf7cddeb21514"
+   "bytes": 5206313,
+   "records": 9899,
+   "sha256": "04252562810da5b4d97282dafb0fc83545a644eb63a43ba9aad0b04b63f5acc3"
+  },
+  "telemetry/v1/2026/12/02/deliveries.jsonl": {
+   "bytes": 39462,
+   "records": 42,
+   "sha256": "9ad42945931d324068f4b8c8a984dc6dc94f431df7e36f27a4b2efbb5229dcdf"
   },
   "telemetry/v1/2026/12/02/delivery.jsonl": {
-   "bytes": 48873,
-   "records": 59,
-   "sha256": "03310842058cea0c53299e896fa5674d11b4dcce3dca5b6f16c04d893c2924ea"
+   "bytes": 3518843,
+   "records": 4211,
+   "sha256": "a9165810179a957bdef2d4ed5238c47c0802bff8db0e0189327b51fe3564ca74"
   },
   "telemetry/v1/2026/12/02/evaluations.jsonl": {
-   "bytes": 20772,
-   "records": 23,
-   "sha256": "9a1ad50821317677f55b2d273f5ca208e595061d2728bf55ea4e3657bde31a79"
+   "bytes": 77722,
+   "records": 119,
+   "sha256": "f2349062e4a20f46c618b680891415cb09588581f74c309c258a2a9685b8f945"
+  },
+  "telemetry/v1/2026/12/02/flow.jsonl": {
+   "bytes": 133240,
+   "records": 248,
+   "sha256": "2c7278baa6180fa5155fe11ed8ee788d6040855ed4d18259e45bb67269906b40"
   },
   "telemetry/v1/2026/12/02/quota_readings.jsonl": {
-   "bytes": 2702,
-   "records": 4,
-   "sha256": "53a99dc9f54da06eeec1c55db28e9f8a83eb56da34f1501cc44c9505532e0ee4"
+   "bytes": 650194,
+   "records": 1005,
+   "sha256": "fe91759adedbf6c746f09b7d380f9b1a6c8d1d96bae04836bb4d90c0d9d40217"
   },
   "telemetry/v1/2026/12/02/snapshots.jsonl": {
-   "bytes": 17099,
-   "records": 8,
-   "sha256": "b5571ed33fe82c529f55ae47566f2556d9afefa66e476f636a55a5eb9a524880"
+   "bytes": 616989,
+   "records": 228,
+   "sha256": "e9bb41f658cd49145fc7508fcc4eb69f6f8ef8684f7d9fa9a932f8fe0a0a2c37"
+  },
+  "telemetry/v1/2026/12/02/tool_events.jsonl": {
+   "bytes": 27167,
+   "records": 23,
+   "sha256": "dc11c85681f484687267899a15de6d7269b22615f9d90b992ee24d794e587d6a"
+  },
+  "telemetry/v1/2026/12/02/turns.jsonl": {
+   "bytes": 71179,
+   "records": 58,
+   "sha256": "f0649ac34b5199f12cd15376e1fe01ca566e09a2a51e074d6926087e261ef616"
   }
  },
  "gate": {
-  "data_files_scanned": 177,
-  "files": 6,
+  "data_files_scanned": 191,
+  "files": 10,
   "hits": 0,
   "result": "PASS",
   "scan_body_sha256": "a635c8a7d4dfe578c180e570997b15857176fa7c9caf1731741df313bc4490da",
   "scanner_sha256": "00cdd2ed53d0465b6f607fd2736f5a7c608a470a33bedef7471816fb40271f85"
  },
  "records": {
-  "config_changes": 2,
-  "decisions": 64,
-  "delivery": 59,
-  "evaluations": 23,
-  "quota_readings": 4,
-  "snapshots": 8
+  "config_changes": 180,
+  "decisions": 9899,
+  "deliveries": 42,
+  "delivery": 4211,
+  "evaluations": 119,
+  "flow": 248,
+  "quota_readings": 1005,
+  "snapshots": 228,
+  "tool_events": 23,
+  "turns": 58
  },
  "report_sha256": "95acc68832653a20186630baa5352509fe800565903a556e59f1e1a9426a2a7d",
  "rollup": {
   "kinds": {
    "config_changes": {
-    "LEDGER_ROW": 2
+    "INSTALL": 34,
+    "LANECTL_OP": 77,
+    "LEDGER_ROW": 69
    },
    "decisions": {
-    "ADJUDICATION_EVENT": 2,
-    "BLOCKER": 2,
-    "INGRESS_HELD": 2,
-    "OBLIGATION_STALE": 2,
-    "PROFILE_FAILOVER": 3,
-    "PR_INVENTORY_REFRESH": 4,
-    "SIGNAL": 49
+    "ADJUDICATION_EVENT": 617,
+    "ADJUDICATION_TURN": 12,
+    "AGY_SLOT": 46,
+    "BLOCKER": 7,
+    "CHAIN_END": 1,
+    "CONTINUATION": 4,
+    "CONVERGENCE_ROUTED": 27,
+    "CUSTODY": 2,
+    "DEPTH_TIER": 8,
+    "GOAL_ESCALATION": 1,
+    "GRANT_SKIPPED": 3,
+    "IMPLEMENTER_GATE": 7,
+    "INGRESS_HELD": 2865,
+    "INGRESS_RELEASED": 2710,
+    "LANE_ROTATION": 7,
+    "LIVENESS_COMPILED": 2,
+    "LIVENESS_ROUTED": 2,
+    "OBLIGATION": 62,
+    "OBLIGATION_STALE": 3,
+    "OWNER_ESCALATION": 2,
+    "PROFILE_FAILOVER": 700,
+    "PR_CARD_READ": 1,
+    "PR_INVENTORY_REFRESH": 316,
+    "ROUTER_DISPATCH": 4,
+    "ROUTER_JOB": 10,
+    "ROUTING": 66,
+    "SCHEDULE_GRANT": 144,
+    "SCHEDULE_GRANT_END": 30,
+    "SIGNAL": 2106,
+    "STALL": 127
    },
-   "deliveries": {},
+   "deliveries": {
+    "IMPLEMENTER_TURN": 4,
+    "PEER_RESULT": 17
+   },
    "delivery": {
-    "DELIVERY_COMMENT": 1,
-    "DELIVERY_ITEM": 1,
-    "DELIVERY_REGISTER": 19,
-    "DELIVERY_ROUTE": 38
+    "DELIVERY_COMMENT": 12,
+    "DELIVERY_FINDING": 4,
+    "DELIVERY_ITEM": 19,
+    "DELIVERY_REGISTER": 1380,
+    "DELIVERY_ROUTE": 2768,
+    "OWNER_QUEUE": 26,
+    "OWNER_QUEUE_ITEM": 2
    },
    "evaluations": {
-    "FINDING_BAND": 1,
-    "QUOTA_WEIGHT": 22
+    "BUDGET_MODEL": 1,
+    "CONVERGENCE_SLOTS": 1,
+    "FINDING_BAND": 18,
+    "ITEM_BUDGET": 11,
+    "MEASURE_ROW": 4,
+    "QUOTA_WEIGHT": 22,
+    "STOP_LOSS_WOULD": 1
    },
-   "flow": {},
+   "flow": {
+    "FLOW_DAILY": 1,
+    "WIP_DECISION": 218,
+    "WIP_SNAPSHOT": 24,
+    "WIP_TRANSITION": 1,
+    "WIP_UNIT": 4
+   },
    "quota_readings": {
-    "QUOTA_READING": 4
+    "QUOTA_READING": 1005
    },
    "snapshots": {
-    "LIMITS": 1,
+    "LIMITS": 88,
     "POLICY": 1,
-    "QUOTA": 1,
+    "QUOTA": 134,
     "ROLE_CONFIG": 4,
     "RUNTIME": 1
    },
-   "tool_events": {},
-   "turns": {}
+   "tool_events": {
+    "GOVERNOR": 4,
+    "TOOL_STOP": 3,
+    "TURN_TOOLS": 16
+   },
+   "turns": {
+    "TURN": 58
+   }
   },
-  "roles": {}
+  "roles": {
+   "implementer": {
+    "denials": 0,
+    "failed": 1,
+    "failed_tokens": 58922,
+    "launched": 4,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 3,
+    "tokens": 220081,
+    "tokens_per_useful": 55020,
+    "turns": 4,
+    "useful": 4
+   },
+   "pao": {
+    "denials": 0,
+    "failed": 26,
+    "failed_tokens": 167509,
+    "launched": 9,
+    "loop_flags": 0,
+    "stops": 2,
+    "success": 7,
+    "tokens": 532916,
+    "tokens_per_useful": null,
+    "turns": 33,
+    "useful": 0
+   },
+   "router": {
+    "denials": 0,
+    "failed": 10,
+    "failed_tokens": 0,
+    "launched": 3,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 3,
+    "tokens": 98988,
+    "tokens_per_useful": null,
+    "turns": 13,
+    "useful": 0
+   },
+   "sas": {
+    "denials": 0,
+    "failed": 9,
+    "failed_tokens": 60635,
+    "launched": 4,
+    "loop_flags": 0,
+    "stops": 1,
+    "success": 3,
+    "tokens": 264722,
+    "tokens_per_useful": null,
+    "turns": 12,
+    "useful": 0
+   }
+  }
  },
  "schema_version": 1,
- "total_records": 160
+ "total_records": 16013
 }
