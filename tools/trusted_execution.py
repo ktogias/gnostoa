@@ -27,6 +27,8 @@ _PROTECTED_ENV_KEYS = frozenset(
         "GIT_CONFIG_PARAMETERS",
         "GIT_DIR",
         "GIT_EXEC_PATH",
+        "GIT_SSH_COMMAND",
+        "GIT_PROXY_COMMAND",
         "GIT_CONFIG_COUNT",
         "GIT_CONFIG_KEY_0",
         "GIT_CONFIG_VALUE_0",

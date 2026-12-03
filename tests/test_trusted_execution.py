@@ -82,6 +82,12 @@ class IsolatedGitEnvTests(unittest.TestCase):
             with self.subTest(key=protected_key), self.assertRaises(ValueError):
                 isolated_git_env(extra={protected_key: "override"})
 
+    def test_protected_env_keys_includes_ssh_and_proxy_commands(self) -> None:
+        from tools.trusted_execution import _PROTECTED_ENV_KEYS
+
+        self.assertIn("GIT_SSH_COMMAND", _PROTECTED_ENV_KEYS)
+        self.assertIn("GIT_PROXY_COMMAND", _PROTECTED_ENV_KEYS)
+
     def test_isolated_git_env_applies_extra_overrides(self) -> None:
         from tools.trusted_execution import isolated_git_env
 
