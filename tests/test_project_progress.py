@@ -663,6 +663,81 @@ class ProgressOwnerTests(unittest.TestCase):
             p.source_changes((before,), (after,)), ("REPAIR_PENDING", "issue")
         )
 
+    def test_assigned_result_rejects_lineage_citation_with_uncaptured_observed_at(
+        self,
+    ) -> None:
+        scope_ref = Ref("issue", "14")
+        target_ref = Ref("issue", "499")
+        scope_read = p.Read("scope", scope_ref, "d1", None, current=True, complete=True)
+        target_read = p.Read(
+            "target", target_ref, "d2", None, current=True, complete=True
+        )
+        lineage = p.Citation("lineage", "d", "2026-11-29T00:00:00Z")
+        evaluation = p.Evaluation(
+            scope=scope_ref,
+            reads=(scope_read, target_read),
+            frontier_complete=True,
+            context_complete=True,
+            targets=(target_ref,),
+            closed_targets=(),
+            lineage=lineage,
+        )
+        valid_result = p.Result(
+            "ASSIGNED",
+            evidence=(
+                p.Citation("scope", "d1", None),
+                p.Citation("target", "d2", None),
+                lineage,
+            ),
+            assignment_index=0,
+        )
+        p.validate_result(evaluation, valid_result)
+        tampered_lineage = replace(lineage, observed_at="2026-11-29T01:00:00Z")
+        invalid_result = replace(
+            valid_result,
+            evidence=(
+                p.Citation("scope", "d1", None),
+                p.Citation("target", "d2", None),
+                tampered_lineage,
+            ),
+        )
+        with self.assertRaises(p.ProgressError):
+            p.validate_result(evaluation, invalid_result)
+
+    def test_source_changes_rejects_conflicting_fresh_reads_in_either_order(
+        self,
+    ) -> None:
+        before = p.Read("issue", None, "sha256:aaa", None, current=True, complete=True)
+        changed = p.Read("issue", None, "sha256:bbb", None, current=True, complete=True)
+        for fresh in ((changed, before), (before, changed)):
+            with self.subTest(fresh=fresh):
+                self.assertEqual(
+                    p.source_changes((before,), fresh), ("SOURCE_PENDING", "issue")
+                )
+
+    def test_source_changes_detects_duplicate_key_attribute_change(self) -> None:
+        before = p.Read(
+            "issue",
+            None,
+            "sha256:aaa",
+            None,
+            current=True,
+            complete=True,
+            attributes=(("k", "v1"), ("k", "v2")),
+        )
+        after = p.Read(
+            "issue",
+            None,
+            "sha256:aaa",
+            None,
+            current=True,
+            complete=True,
+            attributes=(("k", "v2"),),
+        )
+        self.assertEqual(
+            p.source_changes((before,), (after,)), ("REPAIR_PENDING", "issue")
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

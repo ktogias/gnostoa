@@ -393,8 +393,7 @@ def _cited(
         if (
             lineage
             and evaluation.lineage is not None
-            and citation.pointer == evaluation.lineage.pointer
-            and citation.digest == evaluation.lineage.digest
+            and citation == evaluation.lineage
         ):
             continue
         read = held.get(citation.pointer)
@@ -508,14 +507,18 @@ def _read_changed(before: Read, after: Read) -> bool:
         before.digest != after.digest
         or before.ref != after.ref
         or before.observed_at != after.observed_at
-        or dict(before.attributes) != dict(after.attributes)
+        or before.attributes != after.attributes
     )
 
 
 def source_changes(
     captured: Sequence[Read], fresh: Sequence[Read]
 ) -> tuple[str, str] | None:
-    current = {r.pointer: r for r in fresh}
+    current: dict[str, Read] = {}
+    for fresh_read in fresh:
+        if fresh_read.pointer in current:
+            return "SOURCE_PENDING", fresh_read.pointer
+        current[fresh_read.pointer] = fresh_read
     captured_pointers = {r.pointer for r in captured}
     for fresh_read in fresh:
         if fresh_read.pointer not in captured_pointers:
