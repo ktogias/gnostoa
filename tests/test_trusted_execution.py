@@ -148,13 +148,17 @@ class IsolatedGitEnvTests(unittest.TestCase):
         self.assertEqual(drain_spy.call_count, 1)
         self.assertIn("deadline", drain_spy.call_args.kwargs)
 
-    def test_run_isolated_git_kills_and_reaps_child_when_drain_raises(self) -> None:
+    def _assert_drain_interrupt_kills_and_closes(
+        self, *, kill_side_effect: BaseException | None = None
+    ) -> None:
         from unittest import mock
 
         from tools.trusted_execution import run_isolated_git
 
         fake_process = mock.MagicMock()
         fake_process.poll.return_value = None
+        if kill_side_effect is not None:
+            fake_process.kill.side_effect = kill_side_effect
         fake_process.stdout = mock.MagicMock()
         fake_process.stderr = mock.MagicMock()
 
@@ -175,35 +179,14 @@ class IsolatedGitEnvTests(unittest.TestCase):
         fake_process.wait.assert_called_once_with(timeout=5)
         fake_process.stdout.close.assert_called_once_with()
         fake_process.stderr.close.assert_called_once_with()
+
+    def test_run_isolated_git_kills_and_reaps_child_when_drain_raises(self) -> None:
+        self._assert_drain_interrupt_kills_and_closes()
 
     def test_run_isolated_git_reap_error_does_not_skip_wait_or_close(self) -> None:
-        from unittest import mock
-
-        from tools.trusted_execution import run_isolated_git
-
-        fake_process = mock.MagicMock()
-        fake_process.poll.return_value = None
-        fake_process.kill.side_effect = OSError("kill failed")
-        fake_process.stdout = mock.MagicMock()
-        fake_process.stderr = mock.MagicMock()
-
-        with (
-            mock.patch(
-                "tools.trusted_execution.subprocess.Popen",
-                return_value=fake_process,
-            ),
-            mock.patch(
-                "tools.trusted_execution.bounded_process.drain",
-                side_effect=KeyboardInterrupt("interrupted"),
-            ),
-            self.assertRaises(KeyboardInterrupt),
-        ):
-            run_isolated_git(["--version"], cwd=Path.cwd(), timeout=15.0)
-
-        fake_process.kill.assert_called_once_with()
-        fake_process.wait.assert_called_once_with(timeout=5)
-        fake_process.stdout.close.assert_called_once_with()
-        fake_process.stderr.close.assert_called_once_with()
+        self._assert_drain_interrupt_kills_and_closes(
+            kill_side_effect=OSError("kill failed")
+        )
 
 
 if __name__ == "__main__":
