@@ -388,7 +388,11 @@ def _cited(
     if not result.evidence:
         return None
     result_reads = []
-    held = {read.pointer: read for read in evaluation.reads}
+    held: dict[str, Read] = {}
+    for r in evaluation.reads:
+        if r.pointer in held:
+            return None
+        held[r.pointer] = r
     for citation in result.evidence:
         if (
             lineage
@@ -462,7 +466,7 @@ def _validate_refresh(result: Result, covered: bool) -> None:
     if (
         not result.valid_shape
         or not result.reason.strip()
-        or (covered and not result.need)
+        or (covered and not any(item.strip() for item in result.need))
     ):
         raise ProgressError("refresh")
 
@@ -479,6 +483,7 @@ def _validate_quiescent(evaluation: Evaluation, result: Result, covered: bool) -
         or open_targets
         or any(g.waiting for g in evaluation.gates)
         or not any(r.ref == evaluation.scope for r in cited)
+        or any(not any(r.ref == t for r in cited) for t in evaluation.targets)
     ):
         raise ProgressError("quiescence")
 

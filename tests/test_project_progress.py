@@ -738,6 +738,78 @@ class ProgressOwnerTests(unittest.TestCase):
             p.source_changes((before,), (after,)), ("REPAIR_PENDING", "issue")
         )
 
+    def test_validate_result_rejects_duplicate_captured_pointers_in_both_orders(
+        self,
+    ) -> None:
+        scope = p.Ref("issue", "1")
+        read_a = p.Read(
+            "source-A", scope, "digest-a", 10.0, current=True, complete=True
+        )
+        read_b = p.Read(
+            "source-A", scope, "digest-b", 20.0, current=True, complete=True
+        )
+        result = p.Result(
+            "QUIESCENT", evidence=(p.Citation("source-A", "digest-b", 20.0),)
+        )
+        for reads in ((read_a, read_b), (read_b, read_a)):
+            with self.subTest(reads=reads):
+                evaluation = p.Evaluation(
+                    scope=scope,
+                    reads=reads,
+                    targets=(scope,),
+                    closed_targets=(scope,),
+                    frontier_complete=True,
+                    context_complete=True,
+                )
+                with self.assertRaisesRegex(p.ProgressError, "quiescence"):
+                    p.validate_result(evaluation, result)
+
+    def test_validate_result_rejects_blank_refresh_need_when_covered(self) -> None:
+        scope = p.Ref("issue", "1")
+        evaluation = p.Evaluation(
+            scope=scope,
+            reads=(
+                p.Read(
+                    "source-A", scope, "digest-a", 10.0, current=True, complete=True
+                ),
+            ),
+            targets=(scope,),
+            closed_targets=(),
+            frontier_complete=True,
+            context_complete=True,
+        )
+        for need in (("",), ("   ",)):
+            with self.subTest(need=need):
+                with self.assertRaisesRegex(p.ProgressError, "refresh"):
+                    p.validate_result(
+                        evaluation,
+                        p.Result("REFRESH", reason="need evidence", need=need),
+                    )
+
+    def test_validate_result_rejects_quiescent_without_target_citation(self) -> None:
+        scope = p.Ref("issue", "1")
+        target = p.Ref("issue", "2")
+        evaluation = p.Evaluation(
+            scope=scope,
+            reads=(
+                p.Read(
+                    "source-A", scope, "digest-a", 10.0, current=True, complete=True
+                ),
+                p.Read(
+                    "source-B", target, "digest-b", 10.0, current=True, complete=True
+                ),
+            ),
+            targets=(target,),
+            closed_targets=(target,),
+            frontier_complete=True,
+            context_complete=True,
+        )
+        result = p.Result(
+            "QUIESCENT", evidence=(p.Citation("source-A", "digest-a", 10.0),)
+        )
+        with self.assertRaisesRegex(p.ProgressError, "quiescence"):
+            p.validate_result(evaluation, result)
+
 
 if __name__ == "__main__":
     unittest.main()
