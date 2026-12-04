@@ -261,11 +261,12 @@ the list of reviews outside the guarded body, so it never holds a token.
 
 **Temporary debt.** `as_app`, `as_machine_user`, break glass's isolated shell and the
 `gh api`/`jq` steps below are Phase-1a operational procedures, not a permanent API,
-trusted-execution, observation or gate engine. They are consumed or replaced when
-their owners land: trusted execution by PR #519 (Work Item #368), and the
-GitHub calls, observations and merge admission by Phase 1b's canonical adapter
-(Decision 0110, "Successor: Phase 1b"). Until then, their safety invariants hold as
-written here.
+trusted-execution, observation or gate engine. PR #519 (Work Item #368) delivers the
+Python trusted-execution foundation without migrating production callers or changing
+`as_app`, `as_machine_user`, or break glass; remaining #368 caller/shell migration,
+the documented #398 host-helper versioning follow-up, and Phase 1b's canonical adapter
+for GitHub calls, observations, and merge admission (Decision 0110, "Successor: Phase 1b")
+remain separate. Until they land, these safety invariants hold as written here.
 
 **Rules on the host:**
 - A token is never printed, logged or passed on a command line. It is captured into

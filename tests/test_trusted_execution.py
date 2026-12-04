@@ -188,6 +188,111 @@ class IsolatedGitEnvTests(unittest.TestCase):
             kill_side_effect=OSError("kill failed")
         )
 
+    def test_run_isolated_git_raises_timeout_expired_on_deadline(self) -> None:
+        import subprocess
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from tools.trusted_execution import run_isolated_git
+
+        fake_process = mock.MagicMock()
+        with (
+            mock.patch(
+                "tools.trusted_execution.subprocess.Popen",
+                return_value=fake_process,
+            ),
+            mock.patch(
+                "tools.trusted_execution._drain_git_process",
+                return_value=(
+                    SimpleNamespace(outcome="deadline", returncode=None),
+                    b"partial out",
+                    b"partial err",
+                ),
+            ),
+            self.assertRaises(subprocess.TimeoutExpired) as ctx,
+        ):
+            run_isolated_git(["status"], cwd=Path.cwd(), timeout=5.0)
+        self.assertEqual(ctx.exception.timeout, 5.0)
+        self.assertEqual(ctx.exception.output, "partial out")
+        self.assertEqual(ctx.exception.stderr, "partial err")
+
+    def test_run_isolated_git_raises_runtime_error_on_drain_failure(self) -> None:
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from tools.trusted_execution import run_isolated_git
+
+        fake_process = mock.MagicMock()
+        for outcome in ("cap", "error"):
+            with (
+                self.subTest(outcome=outcome),
+                mock.patch(
+                    "tools.trusted_execution.subprocess.Popen",
+                    return_value=fake_process,
+                ),
+                mock.patch(
+                    "tools.trusted_execution._drain_git_process",
+                    return_value=(
+                        SimpleNamespace(outcome=outcome, returncode=None),
+                        b"",
+                        b"",
+                    ),
+                ),
+                self.assertRaisesRegex(
+                    RuntimeError, f"isolated git execution failed: {outcome}"
+                ),
+            ):
+                run_isolated_git(["status"], cwd=Path.cwd())
+
+    def test_run_isolated_git_nonzero_exit_check_and_text_modes(self) -> None:
+        import subprocess
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from tools.trusted_execution import run_isolated_git
+
+        fake_process = mock.MagicMock()
+        with (
+            mock.patch(
+                "tools.trusted_execution.subprocess.Popen",
+                return_value=fake_process,
+            ),
+            mock.patch(
+                "tools.trusted_execution._drain_git_process",
+                return_value=(
+                    SimpleNamespace(outcome="exited", returncode=2),
+                    b"out-bytes",
+                    b"err-bytes",
+                ),
+            ),
+            self.assertRaises(subprocess.CalledProcessError) as ctx,
+        ):
+            run_isolated_git(["status"], cwd=Path.cwd(), check=True, text=True)
+        self.assertEqual(ctx.exception.returncode, 2)
+        self.assertEqual(ctx.exception.output, "out-bytes")
+        self.assertEqual(ctx.exception.stderr, "err-bytes")
+
+        with (
+            mock.patch(
+                "tools.trusted_execution.subprocess.Popen",
+                return_value=fake_process,
+            ),
+            mock.patch(
+                "tools.trusted_execution._drain_git_process",
+                return_value=(
+                    SimpleNamespace(outcome="exited", returncode=2),
+                    b"out-bytes",
+                    b"err-bytes",
+                ),
+            ),
+        ):
+            completed = run_isolated_git(
+                ["status"], cwd=Path.cwd(), check=False, text=False
+            )
+        self.assertEqual(completed.returncode, 2)
+        self.assertEqual(completed.stdout, b"out-bytes")
+        self.assertEqual(completed.stderr, b"err-bytes")
+
 
 if __name__ == "__main__":
     unittest.main()

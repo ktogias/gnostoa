@@ -1403,7 +1403,7 @@ class MergeGateRecordTests(unittest.TestCase):
         for phrase in (
             "Phase-1a operational procedures",
             "not a permanent API, trusted-execution, observation or gate engine",
-            "trusted execution by PR #519",
+            "PR #519 (Work Item #368) delivers the Python trusted-execution foundation",
             "Phase 1b's canonical adapter",
         ):
             with self.subTest(phrase=phrase):
