@@ -60,13 +60,18 @@ def _same_generation(left: Source, right: Source) -> bool:
     )
 
 
+def _advances_observation(candidate: ObservationOrder, held: ObservationOrder) -> bool:
+    """Return True when candidate establishes or advances an observation order."""
+    return candidate is not None and (held is None or _newer(candidate, held) is True)
+
+
 def _held_category_needs_refresh(
     source: Source, same_category: Sequence[Source]
 ) -> bool:
     return any(
         s.fingerprint != source.fingerprint
         and _same_generation(source, s)
-        and not _newer(source.observed, s.observed)
+        and not _advances_observation(source.observed, s.observed)
         and not _newer(s.observed, source.observed)
         for s in same_category
     )
@@ -110,7 +115,7 @@ def _duplicate(source: Source, held: Sequence[Source]) -> bool:
                 and s.fingerprint == source.fingerprint
                 and _same_generation(source, s)
             )
-            or s.fingerprint == source.fingerprint
+            or (not source.key and not s.key and s.fingerprint == source.fingerprint)
         )
         for s in held
     )
@@ -126,7 +131,7 @@ def _apply_same_key_update(
         if held.category != source.category or held.key != source.key:
             continue
         if held.fingerprint == source.fingerprint and _same_generation(source, held):
-            if _newer(source.observed, held.observed) is True:
+            if _advances_observation(source.observed, held.observed):
                 updated = list(result)
                 updated[index] = source
                 return updated, False, False, True
@@ -147,7 +152,7 @@ def _advance(source: Source, held: Sequence[Source]) -> list[Source]:
         source
         if s.category == source.category
         and _already_held(source, [s])
-        and _newer(source.observed, s.observed) is True
+        and _advances_observation(source.observed, s.observed)
         else s
         for s in held
     ]

@@ -636,6 +636,104 @@ class ProgressOwnerTests(unittest.TestCase):
         self.assertTrue(added)
         self.assertFalse(refresh)
 
+    def test_same_category_distinct_keys_sharing_fingerprint_not_duplicate(
+        self,
+    ) -> None:
+        s1 = p.Source("cat-a", "k1", "fp-shared", replaces_category=False)
+        s2 = p.Source("cat-a", "k2", "fp-shared", replaces_category=False)
+        merged, added, refresh = p.merge_sources((s1,), (s2,))
+        self.assertEqual(merged, (s1, s2))
+        self.assertTrue(added)
+        self.assertFalse(refresh)
+
+    def test_ordered_refresh_replaces_unordered_same_generation_same_fingerprint(
+        self,
+    ) -> None:
+        held = p.Source(
+            "cat-a", "k1", "fp1", generation="g1", observed=None, replaces_category=True
+        )
+        ordered = p.Source(
+            "cat-a",
+            "k1",
+            "fp1",
+            generation="g1",
+            observed=("reader", 3),
+            replaces_category=True,
+        )
+        merged, added, refresh = p.merge_sources((held,), (ordered,))
+        self.assertEqual(merged, (ordered,))
+        self.assertFalse(added)
+        self.assertFalse(refresh)
+
+        stale = p.Source(
+            "cat-a",
+            "k1",
+            "fp2",
+            generation="g2",
+            observed=("reader", 2),
+            replaces_category=True,
+        )
+        merged_after, added_after, refresh_after = p.merge_sources(merged, (stale,))
+        self.assertEqual(merged_after, (ordered,))
+        self.assertFalse(added_after)
+        self.assertFalse(refresh_after)
+
+    def test_ordered_refresh_replaces_unordered_same_generation_changed_fingerprint(
+        self,
+    ) -> None:
+        held = p.Source(
+            "cat-a", "k1", "fp1", generation="g1", observed=None, replaces_category=True
+        )
+        ordered = p.Source(
+            "cat-a",
+            "k1",
+            "fp2",
+            generation="g1",
+            observed=("reader", 3),
+            replaces_category=True,
+        )
+        merged, added, refresh = p.merge_sources((held,), (ordered,))
+        self.assertEqual(merged, (ordered,))
+        self.assertTrue(added)
+        self.assertFalse(refresh)
+
+    def test_non_replacing_ordered_repeat_establishes_watermark(self) -> None:
+        held = p.Source(
+            "cat-a",
+            "k1",
+            "fp1",
+            generation="g1",
+            observed=None,
+            replaces_category=False,
+        )
+        ordered_repeat = p.Source(
+            "cat-a",
+            "k1",
+            "fp1",
+            generation="g1",
+            observed=("reader", 1),
+            replaces_category=False,
+        )
+        merged, added, refresh = p.merge_sources((held,), (ordered_repeat,))
+        self.assertEqual(merged, (ordered_repeat,))
+        self.assertFalse(added)
+        self.assertFalse(refresh)
+
+        newer_evidence = p.Source(
+            "cat-a",
+            "k1",
+            "fp2",
+            generation="g1",
+            observed=("reader", 2),
+            replaces_category=False,
+        )
+        merged_after, added_after, refresh_after = p.merge_sources(
+            merged, (newer_evidence,)
+        )
+        self.assertEqual(merged_after, (newer_evidence,))
+        self.assertTrue(added_after)
+        self.assertFalse(refresh_after)
+
     def test_merge_sources_advance_updates_key_on_same_generation(self) -> None:
         held = p.Source(
             "cat-a",
