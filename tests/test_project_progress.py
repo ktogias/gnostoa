@@ -359,6 +359,7 @@ class ProgressOwnerTests(unittest.TestCase):
             if isinstance(node, ast.Import):
                 self.assertLessEqual({entry.name for entry in node.names}, allowed)
             elif isinstance(node, ast.ImportFrom):
+                self.assertIsNotNone(node.module)
                 self.assertIn(node.module, allowed)
             elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                 self.assertNotIn(node.func.id, {"open", "exec", "eval", "__import__"})
@@ -779,12 +780,14 @@ class ProgressOwnerTests(unittest.TestCase):
             context_complete=True,
         )
         for need in (("",), ("   ",)):
-            with self.subTest(need=need):
-                with self.assertRaisesRegex(p.ProgressError, "refresh"):
-                    p.validate_result(
-                        evaluation,
-                        p.Result("REFRESH", reason="need evidence", need=need),
-                    )
+            with (
+                self.subTest(need=need),
+                self.assertRaisesRegex(p.ProgressError, "refresh"),
+            ):
+                p.validate_result(
+                    evaluation,
+                    p.Result("REFRESH", reason="need evidence", need=need),
+                )
 
     def test_validate_result_rejects_quiescent_without_target_citation(self) -> None:
         scope = p.Ref("issue", "1")
@@ -809,6 +812,42 @@ class ProgressOwnerTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(p.ProgressError, "quiescence"):
             p.validate_result(evaluation, result)
+
+    def test_validate_result_rejects_duplicate_waiting_gate_keys(self) -> None:
+        scope = p.Ref("issue", "1")
+        evaluation = p.Evaluation(
+            scope=scope,
+            reads=(),
+            targets=(scope,),
+            closed_targets=(),
+            frontier_complete=True,
+            context_complete=True,
+            gates=(
+                p.Gate("gate-1", "human:ktogias", waiting=True),
+                p.Gate("gate-1", "human:ktogias", waiting=True),
+            ),
+        )
+        result = p.Result(
+            "WAITING",
+            owner="human:ktogias",
+            reason="awaiting review",
+            resume_key="gate-1",
+        )
+        with self.assertRaisesRegex(p.ProgressError, "waiting"):
+            p.validate_result(evaluation, result)
+
+    def test_source_changes_rejects_duplicate_captured_pointers(self) -> None:
+        scope = p.Ref("issue", "1")
+        read_a = p.Read(
+            "source-A", scope, "digest-a", 10.0, current=True, complete=True
+        )
+        read_a_dup = p.Read(
+            "source-A", scope, "digest-a2", 11.0, current=True, complete=True
+        )
+        self.assertEqual(
+            p.source_changes((read_a, read_a_dup), (read_a,)),
+            ("SOURCE_PENDING", "source-A"),
+        )
 
 
 if __name__ == "__main__":

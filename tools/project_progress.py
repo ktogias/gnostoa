@@ -449,7 +449,8 @@ def _validate_assigned(evaluation: Evaluation, result: Result, covered: bool) ->
 
 
 def _validate_waiting(evaluation: Evaluation, result: Result) -> None:
-    gate = next((g for g in evaluation.gates if g.key == result.resume_key), None)
+    matching_gates = [g for g in evaluation.gates if g.key == result.resume_key]
+    gate = matching_gates[0] if len(matching_gates) == 1 else None
     if (
         not result.valid_shape
         or not result.owner.strip()
@@ -524,7 +525,11 @@ def source_changes(
         if fresh_read.pointer in current:
             return "SOURCE_PENDING", fresh_read.pointer
         current[fresh_read.pointer] = fresh_read
-    captured_pointers = {r.pointer for r in captured}
+    captured_pointers: set[str] = set()
+    for r in captured:
+        if r.pointer in captured_pointers:
+            return "SOURCE_PENDING", r.pointer
+        captured_pointers.add(r.pointer)
     for fresh_read in fresh:
         if fresh_read.pointer not in captured_pointers:
             kind = "REPAIR_PENDING" if _read_ready(fresh_read) else "SOURCE_PENDING"
