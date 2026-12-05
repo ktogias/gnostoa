@@ -8,7 +8,7 @@ identities are opaque; adapters authenticate and normalize observations.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from tools.agent_review_model import Ref
@@ -75,7 +75,10 @@ def _held_category_needs_refresh(
 def _category_observation_outcome(
     source_observed: tuple[str, int], same_category: Sequence[Source]
 ) -> bool | None:
-    comparisons = [_newer(source_observed, s.observed) for s in same_category]
+    comparisons = [
+        True if s.observed is None else _newer(source_observed, s.observed)
+        for s in same_category
+    ]
     if any(comparison is None for comparison in comparisons):
         return None
     if all(comparisons):
@@ -101,16 +104,43 @@ def _duplicate(source: Source, held: Sequence[Source]) -> bool:
     return any(
         s.category == source.category
         and (
-            (source.key and s.key == source.key) or s.fingerprint == source.fingerprint
+            (
+                source.key
+                and s.key == source.key
+                and s.fingerprint == source.fingerprint
+                and _same_generation(source, s)
+            )
+            or s.fingerprint == source.fingerprint
         )
         for s in held
     )
 
 
+def _apply_same_key_update(
+    source: Source, result: list[Source]
+) -> tuple[list[Source], bool, bool, bool]:
+    """Update or refresh a held same-key source when its evidence changes."""
+    if not source.key:
+        return result, False, False, False
+    for index, held in enumerate(result):
+        if held.category != source.category or held.key != source.key:
+            continue
+        if held.fingerprint == source.fingerprint and _same_generation(source, held):
+            return result, False, False, False
+        if _newer(source.observed, held.observed) is True:
+            updated = list(result)
+            updated[index] = source
+            return updated, True, False, True
+        if _newer(held.observed, source.observed) is True:
+            return result, False, False, True
+        return result, False, True, True
+    return result, False, False, False
+
+
 def _advance(source: Source, held: Sequence[Source]) -> list[Source]:
     """A repeat of a held category source moves its observation order forward."""
     return [
-        replace(s, observed=source.observed, fingerprint=source.fingerprint)
+        source
         if s.category == source.category
         and _already_held(source, [s])
         and _newer(source.observed, s.observed) is True
@@ -153,6 +183,13 @@ def merge_sources(
             refresh = refresh or step_refresh
             if handled:
                 continue
+        result, step_added, step_refresh, handled = _apply_same_key_update(
+            source, result
+        )
+        added = added or step_added
+        refresh = refresh or step_refresh
+        if handled:
+            continue
         if _duplicate(source, result):
             continue
         result.append(source)

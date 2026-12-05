@@ -636,6 +636,80 @@ class ProgressOwnerTests(unittest.TestCase):
         self.assertTrue(added)
         self.assertFalse(refresh)
 
+    def test_merge_sources_advance_updates_key_on_same_generation(self) -> None:
+        held = p.Source(
+            "cat-a",
+            "k-old",
+            "fp-1",
+            generation="g1",
+            observed=("reader", 1),
+            replaces_category=True,
+        )
+        newer = p.Source(
+            "cat-a",
+            "k-new",
+            "fp-2",
+            generation="g1",
+            observed=("reader", 2),
+            replaces_category=True,
+        )
+        merged, added, refresh = p.merge_sources((held,), (newer,))
+        self.assertEqual(merged, (newer,))
+        self.assertTrue(added)
+        self.assertFalse(refresh)
+
+    def test_merge_sources_ordered_refresh_replaces_unordered_held_source(self) -> None:
+        unordered = p.Source("cat-a", "k1", "fp-1", generation="g1", observed=None)
+        ordered = p.Source(
+            "cat-a",
+            "k2",
+            "fp-2",
+            generation="g2",
+            observed=("reader", 1),
+            replaces_category=True,
+        )
+        merged, added, refresh = p.merge_sources((unordered,), (ordered,))
+        self.assertEqual(merged, (ordered,))
+        self.assertTrue(added)
+        self.assertFalse(refresh)
+
+    def test_merge_sources_same_key_changed_evidence_updates_or_refreshes(
+        self,
+    ) -> None:
+        held = p.Source(
+            "cat-a",
+            "k1",
+            "fp-1",
+            generation="g1",
+            observed=("reader", 1),
+            replaces_category=False,
+        )
+        newer = p.Source(
+            "cat-a",
+            "k1",
+            "fp-2",
+            generation="g2",
+            observed=("reader", 2),
+            replaces_category=False,
+        )
+        merged, added, refresh = p.merge_sources((held,), (newer,))
+        self.assertEqual(merged, (newer,))
+        self.assertTrue(added)
+        self.assertFalse(refresh)
+
+        incomparable = p.Source(
+            "cat-a",
+            "k1",
+            "fp-3",
+            generation="g3",
+            observed=None,
+            replaces_category=False,
+        )
+        merged2, added2, refresh2 = p.merge_sources(merged, (incomparable,))
+        self.assertEqual(merged2, (newer,))
+        self.assertFalse(added2)
+        self.assertTrue(refresh2)
+
     def test_carried_far_future_stamp_in_other_identity_does_not_hold(self) -> None:
         now = 1_700_000_000.0
         foreign_carried = (
