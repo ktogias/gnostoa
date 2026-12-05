@@ -189,7 +189,7 @@ class IsolatedGitEnvTests(unittest.TestCase):
         )
 
     def test_run_isolated_git_raises_timeout_expired_on_deadline(self) -> None:
-        import subprocess
+        import subprocess  # nosec B404 -- test-only: asserts TimeoutExpired without spawning a subprocess
         from types import SimpleNamespace
         from unittest import mock
 
