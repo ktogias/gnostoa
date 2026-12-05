@@ -126,6 +126,10 @@ def _apply_same_key_update(
         if held.category != source.category or held.key != source.key:
             continue
         if held.fingerprint == source.fingerprint and _same_generation(source, held):
+            if _newer(source.observed, held.observed) is True:
+                updated = list(result)
+                updated[index] = source
+                return updated, False, False, True
             return result, False, False, False
         if _newer(source.observed, held.observed) is True:
             updated = list(result)
@@ -200,7 +204,7 @@ def merge_sources(
 def opening(status: str | None, added: bool) -> tuple[bool, bool]:
     """Return whether a scope returns/starts and whether new evidence rearms it."""
     created = status is None or status in ("MIGRATED", "SUPERSEDED")
-    return created, added and not created
+    return created, added and status == "DISCHARGED"
 
 
 def rearm_status(status: str) -> str:
@@ -504,7 +508,8 @@ def _validate_refresh(result: Result, covered: bool) -> None:
     if (
         not result.valid_shape
         or not result.reason.strip()
-        or (covered and not any(item.strip() for item in result.need))
+        or any(not item.strip() for item in result.need)
+        or (covered and not result.need)
     ):
         raise ProgressError("refresh")
 

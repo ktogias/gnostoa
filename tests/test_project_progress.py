@@ -923,6 +923,61 @@ class ProgressOwnerTests(unittest.TestCase):
             ("SOURCE_PENDING", "source-A"),
         )
 
+    def test_opening_does_not_rearm_closed_scope(self) -> None:
+        self.assertEqual(p.opening("CLOSED", True), (False, False))
+        self.assertEqual(p.opening("DISCHARGED", True), (False, True))
+        self.assertEqual(p.opening(None, True), (True, False))
+
+    def test_same_key_unchanged_newer_observation_advances_order_and_blocks_stale_rearm(
+        self,
+    ) -> None:
+        s1 = p.Source("scope", "k1", "fp-A", "g1", True, ("acq", 1))
+        s3 = p.Source("scope", "k1", "fp-A", "g1", True, ("acq", 3))
+        s2 = p.Source("scope", "k1", "fp-B", "g1", True, ("acq", 2))
+        merged, added, refresh = p.merge_sources((), (s1,))
+        self.assertTrue(added)
+        self.assertFalse(refresh)
+        merged, added, refresh = p.merge_sources(merged, (s3,))
+        self.assertFalse(added)
+        self.assertFalse(refresh)
+        self.assertEqual(merged[0].observed, ("acq", 3))
+        merged, added, refresh = p.merge_sources(merged, (s2,))
+        self.assertFalse(added)
+        self.assertFalse(refresh)
+        self.assertEqual(merged[0].fingerprint, "fp-A")
+        self.assertEqual(merged[0].observed, ("acq", 3))
+
+    def test_validate_refresh_rejects_blank_need_entries_under_both_coverage_states(
+        self,
+    ) -> None:
+        scope = p.Ref("issue", "1")
+        read = p.Read("source-A", scope, "digest-a", 10.0, current=True, complete=True)
+        covered_eval = p.Evaluation(
+            scope=scope,
+            reads=(read,),
+            targets=(scope,),
+            closed_targets=(),
+            frontier_complete=True,
+            context_complete=True,
+        )
+        uncovered_eval = p.Evaluation(
+            scope=scope,
+            reads=(),
+            targets=(scope,),
+            closed_targets=(),
+            frontier_complete=False,
+            context_complete=True,
+        )
+        mixed = p.Result("REFRESH", reason="need more", need=("other", "   "))
+        with self.assertRaisesRegex(p.ProgressError, "refresh"):
+            p.validate_result(covered_eval, mixed)
+        with self.assertRaisesRegex(p.ProgressError, "refresh"):
+            p.validate_result(uncovered_eval, mixed)
+        empty = p.Result("REFRESH", reason="need more", need=())
+        with self.assertRaisesRegex(p.ProgressError, "refresh"):
+            p.validate_result(covered_eval, empty)
+        p.validate_result(uncovered_eval, empty)
+
 
 if __name__ == "__main__":
     unittest.main()
