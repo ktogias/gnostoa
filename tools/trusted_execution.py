@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess  # nosec B404 -- spawns trusted git executable with isolated_git_env and bounded_process.drain
 import time
 from collections.abc import Mapping, Sequence
@@ -129,11 +130,21 @@ def _drain_git_process(
             cap=cap,
         )
     finally:
-        bounded_process.reap(process, timeout=5)
+        if hasattr(os, "killpg") and isinstance(process.pid, int) and process.pid > 0:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except OSError:
+                pass
+        reap_error = bounded_process.reap(process, timeout=5)
         if process.stdout is not None:
             process.stdout.close()
         if process.stderr is not None:
             process.stderr.close()
+
+    if reap_error is not None and drained.outcome == "exited":
+        raise RuntimeError(
+            f"failed to reap isolated git process: {reap_error}"
+        ) from reap_error
 
     return drained, b"".join(chunks["stdout"]), b"".join(chunks["stderr"])
 
@@ -157,6 +168,7 @@ def run_isolated_git(
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        start_new_session=True,
     )
     drained, stdout_bytes, stderr_bytes = _drain_git_process(
         process, timeout=timeout, cap=cap

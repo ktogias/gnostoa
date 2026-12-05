@@ -293,6 +293,70 @@ class IsolatedGitEnvTests(unittest.TestCase):
         self.assertEqual(completed.stdout, b"out-bytes")
         self.assertEqual(completed.stderr, b"err-bytes")
 
+    def test_run_isolated_git_kills_helper_process_group_on_timeout(self) -> None:
+        import os
+        import subprocess
+        import tempfile
+        import time
+
+        from tools.trusted_execution import run_isolated_git
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo = Path(tmpdir)
+            run_isolated_git(["init"], cwd=repo)
+            pid_file = repo / "helper.pid"
+            filter_script = repo / "slow_filter.sh"
+            filter_script.write_text(
+                f"#!/bin/sh\necho $$ > '{pid_file}'\nexec sleep 30\n",
+                encoding="utf-8",
+            )
+            filter_script.chmod(0o755)
+            run_isolated_git(
+                ["config", "filter.slow.clean", str(filter_script)],
+                cwd=repo,
+            )
+            (repo / ".gitattributes").write_text("* filter=slow\n", encoding="utf-8")
+            (repo / "data.txt").write_text("hello\n", encoding="utf-8")
+
+            with self.assertRaises(subprocess.TimeoutExpired):
+                run_isolated_git(["add", "data.txt"], cwd=repo, timeout=0.25)
+
+            deadline = time.monotonic() + 2.0
+            while not pid_file.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(pid_file.exists(), "helper process never started")
+            helper_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            with self.assertRaises(ProcessLookupError):
+                os.kill(helper_pid, 0)
+
+    def test_run_isolated_git_raises_when_reap_fails_after_exited_drain(self) -> None:
+        import subprocess
+        from unittest import mock
+
+        from tools import bounded_process
+        from tools.trusted_execution import run_isolated_git
+
+        fake_process = mock.MagicMock()
+        fake_process.pid = 0
+        fake_process.stdout = None
+        fake_process.stderr = None
+        with (
+            mock.patch(
+                "tools.trusted_execution.subprocess.Popen",
+                return_value=fake_process,
+            ),
+            mock.patch(
+                "tools.trusted_execution.bounded_process.drain",
+                return_value=bounded_process.Drained("exited", returncode=0),
+            ),
+            mock.patch(
+                "tools.trusted_execution.bounded_process.reap",
+                return_value=subprocess.TimeoutExpired("git", 5),
+            ),
+            self.assertRaisesRegex(RuntimeError, "failed to reap isolated git process"),
+        ):
+            run_isolated_git(["status"], cwd=Path.cwd())
+
 
 if __name__ == "__main__":
     unittest.main()
