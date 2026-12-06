@@ -1,0 +1,101 @@
+{
+ "collector_sha256": "68f7d88318f322c98b7e85f4201bee02088ce41eb14d399c655181e883e31ea5",
+ "collector_version": "s689-1",
+ "data_through": "2026-12-06T00:20:01.000Z",
+ "day": "2026-12-06",
+ "dropped": {},
+ "dropped_ids": {},
+ "files": {
+  "telemetry/v1/2026/12/06/decisions.jsonl": {
+   "bytes": 30786,
+   "records": 61,
+   "sha256": "7756d121fa14162be0655bb339143ce3ba7c99229f9bb7c6b6df1256c877b4ce"
+  },
+  "telemetry/v1/2026/12/06/delivery.jsonl": {
+   "bytes": 51905,
+   "records": 63,
+   "sha256": "7a0717c3f391393914b47ef030817c6b44b54c82f02e4fe30d3e0785b2c44277"
+  },
+  "telemetry/v1/2026/12/06/evaluations.jsonl": {
+   "bytes": 20070,
+   "records": 22,
+   "sha256": "e6e69ed70d57c3928782d6fac35b469f0c578ef246f2f507bcd82bff41044c1c"
+  },
+  "telemetry/v1/2026/12/06/flow.jsonl": {
+   "bytes": 2049,
+   "records": 3,
+   "sha256": "6f5b8e5f68577a34eff4cb71141ac17c362e2a0d449603cb1246c808859ff202"
+  },
+  "telemetry/v1/2026/12/06/quota_readings.jsonl": {
+   "bytes": 1467,
+   "records": 2,
+   "sha256": "50c7350bc898e0e16a6d3dc076105f51e192b8b6d412d73c5b9a95b1e8a3db83"
+  },
+  "telemetry/v1/2026/12/06/snapshots.jsonl": {
+   "bytes": 16972,
+   "records": 8,
+   "sha256": "ae6ec7867e19a55c54551b35111e95ffa8a92c5e5e5707dd1873817029c87be5"
+  }
+ },
+ "gate": {
+  "data_files_scanned": 217,
+  "files": 6,
+  "hits": 0,
+  "result": "PASS",
+  "scan_body_sha256": "a635c8a7d4dfe578c180e570997b15857176fa7c9caf1731741df313bc4490da",
+  "scanner_sha256": "00cdd2ed53d0465b6f607fd2736f5a7c608a470a33bedef7471816fb40271f85"
+ },
+ "records": {
+  "decisions": 61,
+  "delivery": 63,
+  "evaluations": 22,
+  "flow": 3,
+  "quota_readings": 2,
+  "snapshots": 8
+ },
+ "report_sha256": "95acc68832653a20186630baa5352509fe800565903a556e59f1e1a9426a2a7d",
+ "rollup": {
+  "kinds": {
+   "config_changes": {},
+   "decisions": {
+    "CONVERGENCE_ROUTED": 8,
+    "OBLIGATION": 1,
+    "OBLIGATION_STALE": 1,
+    "PROFILE_FAILOVER": 3,
+    "PR_INVENTORY_REFRESH": 5,
+    "SCHEDULE_GRANT": 21,
+    "SIGNAL": 22
+   },
+   "deliveries": {},
+   "delivery": {
+    "DELIVERY_COMMENT": 1,
+    "DELIVERY_ITEM": 2,
+    "DELIVERY_REGISTER": 20,
+    "DELIVERY_ROUTE": 40
+   },
+   "evaluations": {
+    "QUOTA_WEIGHT": 22
+   },
+   "flow": {
+    "WIP_SNAPSHOT": 1,
+    "WIP_TRANSITION": 1,
+    "WIP_UNIT": 1
+   },
+   "quota_readings": {
+    "QUOTA_READING": 2
+   },
+   "snapshots": {
+    "LIMITS": 1,
+    "POLICY": 1,
+    "QUOTA": 1,
+    "ROLE_CONFIG": 4,
+    "RUNTIME": 1
+   },
+   "tool_events": {},
+   "turns": {}
+  },
+  "roles": {}
+ },
+ "schema_version": 1,
+ "total_records": 159
+}

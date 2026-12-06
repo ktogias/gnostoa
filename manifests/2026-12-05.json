@@ -1,64 +1,64 @@
 {
  "collector_sha256": "68f7d88318f322c98b7e85f4201bee02088ce41eb14d399c655181e883e31ea5",
  "collector_version": "s689-1",
- "data_through": "2026-12-05T00:20:01.433Z",
+ "data_through": "2026-12-05T23:59:59.000Z",
  "day": "2026-12-05",
  "dropped": {},
  "dropped_ids": {},
  "files": {
   "telemetry/v1/2026/12/05/config_changes.jsonl": {
-   "bytes": 8645,
-   "records": 16,
-   "sha256": "5622be1454724a0aa1b7b31db3a8b0143f52748207736af91674ab51ec532a51"
+   "bytes": 296038,
+   "records": 519,
+   "sha256": "db5f5c5d0aca65608e44c9dd84a909773095cc6ae942b81870294df34292099b"
   },
   "telemetry/v1/2026/12/05/decisions.jsonl": {
-   "bytes": 68973,
-   "records": 127,
-   "sha256": "c39c3617c5f5789aec0f0e29f5a18c4187f8273642bd25fc2866149e68ac4046"
+   "bytes": 4177651,
+   "records": 7895,
+   "sha256": "d42dc0f26d133c6c9efd69ec9eb2c7d2b7bbd1c9b416c58996f99ffc345edace"
   },
   "telemetry/v1/2026/12/05/deliveries.jsonl": {
-   "bytes": 2898,
-   "records": 3,
-   "sha256": "f5c8efb827766c0213b11ca0c7dace91af232b6e086fcf83db88b2e3319e7053"
+   "bytes": 91068,
+   "records": 93,
+   "sha256": "590ff8f08f572bdd060a136cdd25bfc02204cb9481b9fd87b6ccf10c7cd942d3"
   },
   "telemetry/v1/2026/12/05/delivery.jsonl": {
-   "bytes": 48873,
-   "records": 59,
-   "sha256": "f6a0d58aaefea6ff156c2fa4529e4ab6c224dd87c43facf7e6138ba3b3f76c1d"
+   "bytes": 3361587,
+   "records": 4017,
+   "sha256": "43b285f4e4dda078d1a66396bfd48de034034f65b604b552002b40f60198bcc9"
   },
   "telemetry/v1/2026/12/05/evaluations.jsonl": {
-   "bytes": 27455,
-   "records": 35,
-   "sha256": "045f92651b3742412c5a416713a6bc58e90fbf9c43d7361e8c064fbddb10369b"
+   "bytes": 153277,
+   "records": 246,
+   "sha256": "c10363b2f2a2629bc6bf313126aa88dc88311e9832412ff8ca652b8ff9463d6c"
   },
   "telemetry/v1/2026/12/05/flow.jsonl": {
-   "bytes": 18628,
-   "records": 36,
-   "sha256": "aa11a1e9329c776bd35e00f7d783f4b748a84a484a3a5b9959e1d3ed45c9c1f1"
+   "bytes": 381197,
+   "records": 725,
+   "sha256": "40ac4a0568131ea0464c9b8d9f4286598b7e18496e36485793612fe172f0eacf"
   },
   "telemetry/v1/2026/12/05/quota_readings.jsonl": {
-   "bytes": 5770,
-   "records": 6,
-   "sha256": "7b420194262f9f6ba33760723758c900523c32a7f7054119d4d6b63daa1d1f20"
+   "bytes": 450473,
+   "records": 587,
+   "sha256": "2d93566f1367eec479f88fc9fcf54ff8531680710953bd5070a26d5a8d414cc1"
   },
   "telemetry/v1/2026/12/05/snapshots.jsonl": {
-   "bytes": 104266,
-   "records": 23,
-   "sha256": "035b07e8fa5d160791dd1251caca6c2bdb0991e0d57f4ee6ac97812ff330e987"
+   "bytes": 2601778,
+   "records": 550,
+   "sha256": "b11d9a1ed7a273e41345f827538e4ae0109242499ea76fc6c1e8da86b15cea96"
   },
   "telemetry/v1/2026/12/05/tool_events.jsonl": {
-   "bytes": 2075,
-   "records": 2,
-   "sha256": "81d807e8fd8628d66252ef6219e1c96451de7fee795569bb63e7659c4ac77dcf"
+   "bytes": 69169,
+   "records": 60,
+   "sha256": "057ce7012e530cc9436dcf3db1882a42a1530ce212f574f13881a5455683a304"
   },
   "telemetry/v1/2026/12/05/turns.jsonl": {
-   "bytes": 2435,
-   "records": 2,
-   "sha256": "e757c3e3b582b0c0b3a2384db6af739c4d4b3f406ce74924bdb6983ff05a2187"
+   "bytes": 97146,
+   "records": 76,
+   "sha256": "95b27552dd77307fda836fe8c7243dc7acda08536100d9def89af3d4f213e5a0"
   }
  },
  "gate": {
-  "data_files_scanned": 211,
+  "data_files_scanned": 217,
   "files": 10,
   "hits": 0,
   "result": "PASS",
@@ -66,115 +66,160 @@
   "scanner_sha256": "00cdd2ed53d0465b6f607fd2736f5a7c608a470a33bedef7471816fb40271f85"
  },
  "records": {
-  "config_changes": 16,
-  "decisions": 127,
-  "deliveries": 3,
-  "delivery": 59,
-  "evaluations": 35,
-  "flow": 36,
-  "quota_readings": 6,
-  "snapshots": 23,
-  "tool_events": 2,
-  "turns": 2
+  "config_changes": 519,
+  "decisions": 7895,
+  "deliveries": 93,
+  "delivery": 4017,
+  "evaluations": 246,
+  "flow": 725,
+  "quota_readings": 587,
+  "snapshots": 550,
+  "tool_events": 60,
+  "turns": 76
  },
  "report_sha256": "95acc68832653a20186630baa5352509fe800565903a556e59f1e1a9426a2a7d",
  "rollup": {
   "kinds": {
    "config_changes": {
-    "INSTALL": 1,
-    "LANECTL_OP": 14,
-    "LEDGER_ROW": 1
+    "INSTALL": 46,
+    "LANECTL_OP": 389,
+    "LEDGER_ROW": 84
    },
    "decisions": {
-    "AGY_SLOT": 4,
-    "BLOCKER": 1,
-    "CONVERGENCE_ROUTED": 5,
-    "DEPTH_TIER": 1,
-    "GRANT_SKIPPED": 2,
-    "IMPLEMENTER_GATE": 3,
-    "INGRESS_HELD": 23,
-    "INGRESS_RELEASED": 15,
-    "LANE_ROTATION": 1,
-    "OBLIGATION": 4,
+    "ADJUDICATION_EVENT": 298,
+    "ADJUDICATION_TURN": 19,
+    "AGY_SLOT": 131,
+    "BLOCKER": 14,
+    "CHAIN_END": 4,
+    "CONTINUATION": 4,
+    "CONVERGENCE_ROUTED": 287,
+    "CUSTODY": 4,
+    "DEPTH_TIER": 28,
+    "GRANT_SKIPPED": 10,
+    "IMPLEMENTER_GATE": 42,
+    "INGRESS_HELD": 2217,
+    "INGRESS_RELEASED": 1889,
+    "LANE_ROTATION": 27,
+    "LIVENESS_COMPILED": 3,
+    "LIVENESS_ROUTED": 2,
+    "OBLIGATION": 127,
     "OBLIGATION_STALE": 1,
-    "PROFILE_FAILOVER": 3,
-    "PR_INVENTORY_REFRESH": 4,
-    "ROUTER_DISPATCH": 3,
-    "ROUTER_JOB": 3,
-    "ROUTING": 2,
-    "SAFEGUARD": 1,
-    "SCHEDULE_GRANT": 5,
-    "SCHEDULE_GRANT_END": 2,
-    "SIGNAL": 35,
-    "STALL": 9
+    "OWNER_ESCALATION": 1,
+    "PROFILE_FAILOVER": 286,
+    "PROGRESS_SUPERSEDED": 8,
+    "PR_CARD_READ": 6,
+    "PR_INVENTORY_REFRESH": 315,
+    "ROUTER_DISPATCH": 37,
+    "ROUTER_JOB": 78,
+    "ROUTING": 131,
+    "SAFEGUARD": 9,
+    "SCHEDULE_GRANT": 218,
+    "SCHEDULE_GRANT_END": 27,
+    "SIGNAL": 1312,
+    "STALL": 330
    },
    "deliveries": {
-    "IMPLEMENTER_TURN": 3
+    "IMPLEMENTER_TURN": 29,
+    "PEER_RESULT": 24
    },
    "delivery": {
-    "DELIVERY_COMMENT": 1,
-    "DELIVERY_ITEM": 1,
-    "DELIVERY_REGISTER": 19,
-    "DELIVERY_ROUTE": 38
+    "DELIVERY_COMMENT": 12,
+    "DELIVERY_ITEM": 17,
+    "DELIVERY_REGISTER": 1319,
+    "DELIVERY_ROUTE": 2638,
+    "OWNER_QUEUE": 26,
+    "OWNER_QUEUE_ITEM": 5
    },
    "evaluations": {
     "BUDGET_MODEL": 1,
     "CONVERGENCE_SLOTS": 1,
-    "ITEM_BUDGET": 8,
-    "MEASURE_ROW": 2,
+    "FINDING_BAND": 27,
+    "ITEM_BUDGET": 16,
+    "MEASURE_ROW": 4,
     "QUOTA_WEIGHT": 22,
-    "ROLE_SCORECARD": 1
+    "REVIEW_WINDOW": 6,
+    "ROLE_SCORECARD": 1,
+    "STOP_LOSS_WOULD": 1
    },
    "flow": {
-    "WIP_DECISION": 36
+    "FLOW_DAILY": 1,
+    "WIP_DECISION": 693,
+    "WIP_SNAPSHOT": 24,
+    "WIP_UNIT": 7
    },
    "quota_readings": {
-    "QUOTA_READING": 6
+    "QUOTA_READING": 587
    },
    "snapshots": {
-    "LIMITS": 16,
+    "LIMITS": 432,
     "POLICY": 1,
-    "QUOTA": 1,
+    "QUOTA": 112,
     "ROLE_CONFIG": 4,
     "RUNTIME": 1
    },
    "tool_events": {
-    "GOVERNOR": 1,
-    "TURN_TOOLS": 1
+    "GOVERNOR": 21,
+    "TURN_TOOLS": 39
    },
    "turns": {
-    "TURN": 2
+    "TURN": 76
    }
   },
   "roles": {
    "implementer": {
     "denials": 0,
-    "failed": 1,
-    "failed_tokens": 29616,
-    "launched": 1,
+    "failed": 8,
+    "failed_tokens": 396861,
+    "launched": 21,
     "loop_flags": 0,
     "stops": 0,
-    "success": 0,
-    "tokens": 29616,
+    "success": 13,
+    "tokens": 1138296,
+    "tokens_per_useful": 75886,
+    "turns": 21,
+    "useful": 15
+   },
+   "pao": {
+    "denials": 0,
+    "failed": 5,
+    "failed_tokens": 0,
+    "launched": 5,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 5,
+    "tokens": 340247,
     "tokens_per_useful": null,
-    "turns": 1,
+    "turns": 10,
     "useful": 0
    },
    "router": {
     "denials": 0,
-    "failed": 1,
+    "failed": 15,
     "failed_tokens": 0,
-    "launched": 1,
+    "launched": 20,
     "loop_flags": 0,
     "stops": 0,
-    "success": 1,
-    "tokens": 40722,
-    "tokens_per_useful": 40722,
-    "turns": 2,
-    "useful": 1
+    "success": 20,
+    "tokens": 469044,
+    "tokens_per_useful": 234522,
+    "turns": 35,
+    "useful": 2
+   },
+   "sas": {
+    "denials": 0,
+    "failed": 17,
+    "failed_tokens": 0,
+    "launched": 14,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 14,
+    "tokens": 937291,
+    "tokens_per_useful": null,
+    "turns": 31,
+    "useful": 0
    }
   }
  },
  "schema_version": 1,
- "total_records": 309
+ "total_records": 14768
 }
