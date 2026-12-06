@@ -132,6 +132,8 @@ def _github_request(
     url: str,
     token: str,
 ) -> dict[str, Any]:
+    if not url.startswith("https://"):
+        raise ValueError(f"Unsupported URL scheme: {url}")
     req = urllib.request.Request(
         url,
         method=method,
@@ -141,7 +143,7 @@ def _github_request(
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with urllib.request.urlopen(req, timeout=30) as resp:  # nosec B310 -- scheme is restricted to https://
         body = resp.read().decode("utf-8")
     return json.loads(body) if body.strip() else {}
 

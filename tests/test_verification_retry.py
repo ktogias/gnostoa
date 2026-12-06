@@ -8,16 +8,17 @@ from tools.verification_retry import RetryRequest, request_verification_retry
 
 
 class VerificationRetryTests(unittest.TestCase):
-    def _pr(self, head_sha: str = "a" * 40, state: str = "open") -> dict[str, object]:
+    @staticmethod
+    def _pr(head_sha: str = "a" * 40, state: str = "open") -> dict[str, object]:
         return {"number": 533, "state": state, "head": {"sha": head_sha}}
 
+    @staticmethod
     def _run(
-        self,
         *,
         head_sha: str = "a" * 40,
         path: str = ".github/workflows/verification.yml",
         status: str = "completed",
-        conclusion: str = "failure",
+        conclusion: str | None = "failure",
         run_attempt: int = 1,
     ) -> dict[str, object]:
         return {
@@ -36,7 +37,7 @@ class VerificationRetryTests(unittest.TestCase):
             self._run(
                 head_sha=head, status="completed", conclusion="failure", run_attempt=1
             ),
-            self._run(head_sha=head, status="queued", conclusion=None, run_attempt=2),  # type: ignore[arg-type]
+            self._run(head_sha=head, status="queued", conclusion=None, run_attempt=2),
         ]
 
         def rerun(run_id: int) -> None:
@@ -60,7 +61,7 @@ class VerificationRetryTests(unittest.TestCase):
             RetryRequest(pull_number=533, run_id=47528612354, head_sha="a" * 40),
             get_pull=lambda _n: self._pr(head_sha="b" * 40),
             get_run=lambda _r: self._run(head_sha="a" * 40),
-            rerun_failed_jobs=lambda r: calls.append(r),
+            rerun_failed_jobs=calls.append,
         )
         self.assertFalse(outcome.executed)
         self.assertEqual(outcome.reason, "stale-head")
@@ -73,7 +74,7 @@ class VerificationRetryTests(unittest.TestCase):
             RetryRequest(pull_number=533, run_id=47528612354, head_sha=head),
             get_pull=lambda _n: self._pr(head_sha=head),
             get_run=lambda _r: self._run(head_sha=head, status="in_progress"),
-            rerun_failed_jobs=lambda r: calls.append(r),
+            rerun_failed_jobs=calls.append,
         )
         self.assertFalse(outcome.executed)
         self.assertEqual(outcome.reason, "run-in-progress")
@@ -88,7 +89,7 @@ class VerificationRetryTests(unittest.TestCase):
             get_run=lambda _r: self._run(
                 head_sha=head, path=".github/workflows/other.yml"
             ),
-            rerun_failed_jobs=lambda r: calls.append(r),
+            rerun_failed_jobs=calls.append,
         )
         self.assertFalse(outcome.executed)
         self.assertEqual(outcome.reason, "wrong-workflow")
