@@ -3,7 +3,7 @@ classification: normal
 governing_decision:
   id: "0018"
   path: knowledge/decisions/0018-adopt-evidence-gated-capability-evolution-for-gnostoa-self-governance.md
-  blob: 9dbd48f1581a252515f1592fb145e6e759b8be62
+  blob: 9dbd48f1581a252515f1592fb145e6e759b8be62  # pragma: allowlist secret -- public Git blob id
 implementation_classes:
   - normal
   - normative
