@@ -24,7 +24,7 @@ sources:
     title: Immutable source of the retained replacement
   - id: evidence-309b90fbe795ff4969ead10a6726f1bdad86c239354e83aa6372e21f9027d9d1
     resource: "https://github.com/github/advisory-database/blob/a4a3562140a6d6b9caa054f0648bf2c881e092ae/advisories/github-reviewed/2026/12/GHSA-q5j8-xrw5-8mhf/GHSA-q5j8-xrw5-8mhf.json"
-    title: "GHSA-q5j8-xrw5-8mhf / CVE-2026-144391 (filelock < 4.3.0, fixed 4.3.0, moderate severity)"
+    title: "GHSA-q5j8-xrw5-8mhf / CVE-2026-144391 (filelock < 4.3.0, fixed 4.3.0, low severity)"
 x-project-knowledge:
   id: kit.decision.0136.work-item-534
   owners:
@@ -40,7 +40,7 @@ x-project-knowledge:
 
 ## Context
 
-Required verification (`development_audit` in `ci/verify extended`, run `47702283677`) fails on the protected input `requirements/development.lock` with `filelock==4.2.1` due to published vulnerability advisories (including `GHSA-q5j8-xrw5-8mhf` / `CVE-2026-144391`, moderate severity) resolved in `filelock==4.3.0`. The tracked repair already has a candidate (`8611f88d139e261967052062f7dfe429bcb8547e`) with a passing required check (`146130712416`) for the replacement. A standalone proposal on the unchanged input would inherit the failure.
+Required verification (`development_audit` in `ci/verify extended`, run `47702283677`) fails on the protected input `requirements/development.lock` with `filelock==4.2.1` due to published vulnerability advisories (including `GHSA-q5j8-xrw5-8mhf` / `CVE-2026-144391`, low severity) resolved in `filelock==4.3.0`. The tracked repair already has a candidate (`8611f88d139e261967052062f7dfe429bcb8547e`) with a passing required check (`146130712416`) for the replacement. A standalone proposal on the unchanged input would inherit the failure.
 
 This changes the development and CI dependency lock, so it is a `critical` change under `policy/change-control.yaml` (`failing_evidence: required`), requiring Owner approval.
 
