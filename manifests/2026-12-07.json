@@ -1,0 +1,171 @@
+{
+ "collector_sha256": "68f7d88318f322c98b7e85f4201bee02088ce41eb14d399c655181e883e31ea5",
+ "collector_version": "s689-1",
+ "data_through": "2026-12-07T00:19:41.000Z",
+ "day": "2026-12-07",
+ "dropped": {},
+ "dropped_ids": {},
+ "files": {
+  "telemetry/v1/2026/12/07/config_changes.jsonl": {
+   "bytes": 1160,
+   "records": 2,
+   "sha256": "7e02a8b88a92fa8a21a35c91b8b8e1e7d912cff55078aa1a68b9f460f3032403"
+  },
+  "telemetry/v1/2026/12/07/decisions.jsonl": {
+   "bytes": 64673,
+   "records": 120,
+   "sha256": "5fcf3e4891734c81ceca8fd0f4e845b1df8e8487324e4f1031b9daa6f48a8fde"
+  },
+  "telemetry/v1/2026/12/07/deliveries.jsonl": {
+   "bytes": 1504,
+   "records": 1,
+   "sha256": "f583c99d72a1d780e0f96126adea03ad16553278fbfab54b00233debb53b0b86"
+  },
+  "telemetry/v1/2026/12/07/delivery.jsonl": {
+   "bytes": 31290,
+   "records": 38,
+   "sha256": "50742e7665c9162cc46cdeb057f3e7e989428b753fcab4e524361d592f29cd54"
+  },
+  "telemetry/v1/2026/12/07/evaluations.jsonl": {
+   "bytes": 25991,
+   "records": 31,
+   "sha256": "d2fa9feafac882c91c1bda7d203bbc7e6d7c8dd269b2002897d305ce6979e530"
+  },
+  "telemetry/v1/2026/12/07/quota_readings.jsonl": {
+   "bytes": 6028,
+   "records": 8,
+   "sha256": "35403ff3ff9cfe21e620120d0f9147928ba69c1aadc0906d34f22713cee1cbb7"
+  },
+  "telemetry/v1/2026/12/07/snapshots.jsonl": {
+   "bytes": 17770,
+   "records": 8,
+   "sha256": "853a44cd750a361d269c92bc347211d3f6e54c6551fdf0630443c846970bc199"
+  },
+  "telemetry/v1/2026/12/07/tool_events.jsonl": {
+   "bytes": 771,
+   "records": 1,
+   "sha256": "7e9a31b3487b1a0051668c00b7383df97f17aa555fc6d76df101aa38a3c3efde"
+  },
+  "telemetry/v1/2026/12/07/turns.jsonl": {
+   "bytes": 2977,
+   "records": 3,
+   "sha256": "626a5548375ceb02dc01b6c99ab3f8a7d14f4ed8d970113202a54728d186f88c"
+  }
+ },
+ "gate": {
+  "data_files_scanned": 230,
+  "files": 9,
+  "hits": 0,
+  "result": "PASS",
+  "scan_body_sha256": "a635c8a7d4dfe578c180e570997b15857176fa7c9caf1731741df313bc4490da",
+  "scanner_sha256": "00cdd2ed53d0465b6f607fd2736f5a7c608a470a33bedef7471816fb40271f85"
+ },
+ "records": {
+  "config_changes": 2,
+  "decisions": 120,
+  "deliveries": 1,
+  "delivery": 38,
+  "evaluations": 31,
+  "quota_readings": 8,
+  "snapshots": 8,
+  "tool_events": 1,
+  "turns": 3
+ },
+ "report_sha256": "95acc68832653a20186630baa5352509fe800565903a556e59f1e1a9426a2a7d",
+ "rollup": {
+  "kinds": {
+   "config_changes": {
+    "INSTALL": 1,
+    "LEDGER_ROW": 1
+   },
+   "decisions": {
+    "ADJUDICATION_EVENT": 2,
+    "AGY_SLOT": 2,
+    "BLOCKER": 1,
+    "CONTINUATION": 2,
+    "CONVERGENCE_ROUTED": 20,
+    "CUSTODY": 2,
+    "DEPTH_TIER": 1,
+    "INGRESS_HELD": 21,
+    "INGRESS_RELEASED": 8,
+    "LANE_ROTATION": 1,
+    "LIVENESS_ROUTED": 2,
+    "OBLIGATION_STALE": 2,
+    "PROFILE_FAILOVER": 1,
+    "PROGRESS_SUPERSEDED": 2,
+    "PR_CARD_READ": 1,
+    "PR_INVENTORY_REFRESH": 12,
+    "ROUTER_JOB": 4,
+    "ROUTING": 3,
+    "SCHEDULE_GRANT": 1,
+    "SCHEDULE_GRANT_END": 1,
+    "SIGNAL": 31
+   },
+   "deliveries": {
+    "IMPLEMENTER_TURN": 1
+   },
+   "delivery": {
+    "DELIVERY_COMMENT": 1,
+    "DELIVERY_ITEM": 1,
+    "DELIVERY_REGISTER": 12,
+    "DELIVERY_ROUTE": 24
+   },
+   "evaluations": {
+    "BUDGET_MODEL": 1,
+    "CONVERGENCE_SLOTS": 1,
+    "ITEM_BUDGET": 2,
+    "MEASURE_ROW": 2,
+    "QUOTA_WEIGHT": 22,
+    "REVIEW_WINDOW": 1,
+    "ROLE_SCORECARD": 1
+   },
+   "flow": {},
+   "quota_readings": {
+    "QUOTA_READING": 8
+   },
+   "snapshots": {
+    "LIMITS": 1,
+    "POLICY": 1,
+    "QUOTA": 1,
+    "ROLE_CONFIG": 4,
+    "RUNTIME": 1
+   },
+   "tool_events": {
+    "GOVERNOR": 1
+   },
+   "turns": {
+    "TURN": 3
+   }
+  },
+  "roles": {
+   "implementer": {
+    "denials": 0,
+    "failed": 0,
+    "failed_tokens": 0,
+    "launched": 1,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 1,
+    "tokens": 59075,
+    "tokens_per_useful": 59075,
+    "turns": 1,
+    "useful": 1
+   },
+   "router": {
+    "denials": 0,
+    "failed": 3,
+    "failed_tokens": 0,
+    "launched": 0,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 0,
+    "tokens": 0,
+    "tokens_per_useful": null,
+    "turns": 3,
+    "useful": 0
+   }
+  }
+ },
+ "schema_version": 1,
+ "total_records": 212
+}
