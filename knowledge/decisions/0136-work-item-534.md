@@ -82,15 +82,24 @@ No custom work was written. The repository already owns the mechanism that found
 
 1. **Pin `filelock==4.3.0` and keep the verified replacement byte for byte.** Review the pinned `requirements/development.lock` replacement updating `filelock` from `4.2.1` to `4.3.0` (lines 277–278, `sha256:f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979`, resolving the required verification failure in run `47702283677`) together with this Decision in the same Change Request. Decision 0112 governs merge admission; this Decision requests Owner approval for the `filelock` `4.2.1` to `4.3.0` replacement itself.
 
-2. **Wheel-hash verification.** `filelock-4.3.0-py3-none-any.whl` was downloaded from PyPI (`python3 -m pip download --no-deps --only-binary :all: filelock==4.3.0`) and its SHA-256 (`f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979`) matches `requirements/development.lock:277-278`.
+2. **Wheel-hash verification.** `filelock-4.3.0-py3-none-any.whl` (244 kB) was downloaded from PyPI (`python3 -m pip download --no-deps --only-binary :all: filelock==4.3.0`) and inspected via `pip install --dry-run --quiet --report - --requirement requirements/development.lock`:
+   - `Name`: `filelock`, `Version`: `4.3.0`, `Requires-Python`: `>=3.11` (covering supported Python 3.11 and 3.12).
+   - Required dependencies: none.
+   - Index status: `is_yanked: false` (not yanked).
+   - SHA-256: `f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979`, matching both `requirements/development.lock:277-278` and the PyPI index `archive_info.hashes.sha256`.
 
-3. **Consumer compatibility.** In the development image, `filelock` is required only by `CacheControl`'s `filecache` extra (`BaseFileLock`, `FileLock`, `UnixFileLock`), which remains compatible with `filelock==4.3.0`.
+3. **Consumer compatibility.** In the development image, `filelock` is required only by `CacheControl`'s `filecache` extra (`BaseFileLock`, `FileLock`, `UnixFileLock`), which `pip-audit`'s cache uses. The `4.2.1` to `4.3.0` update introduces no breaking changes to `BaseFileLock`, `FileLock`, or `UnixFileLock` (the `SoftReadWriteLock` breaking change was in `4.0.0`), and `CacheControl`'s `filecache` remains compatible with `FileLock` / `UnixFileLock` in the development container.
 
-4. **`pip_audit` before and after, bound to the exact lock SHA-256.**
+4. **`pip_audit` before and after, bound to the exact lock SHA-256.** Run in the repository's `development` container image (`Python 3.12.14`, `pip-audit 2.10.1`) with:
+   ```
+   python3 -m pip_audit --no-deps --strict --progress-spinner off --requirement requirements/development.lock
+   python3 -m pip_audit --no-deps --strict --progress-spinner off --requirement requirements/runtime.lock
+   ```
    - Before (`gnostoa-main`, `requirements/development.lock`, SHA-256 `bb6565714c919f95a115e92e23c5c78786f4c571eae61d62ffcb645e88f400e1`, `filelock==4.2.1`): `development_audit` failed in run `47702283677` (`GHSA-q5j8-xrw5-8mhf` / `CVE-2026-144391`).
-   - After (`requirements/development.lock`, SHA-256 `61d1533237e32f86e0a91c845566761e1219a99c4668eb4396ca383c0311d509`, `filelock==4.3.0`): `python3 -m pip_audit -r requirements/development.lock --no-deps --disable-pip` exited `0` with `No known vulnerabilities found`.
+   - After (`requirements/development.lock`, SHA-256 `61d1533237e32f86e0a91c845566761e1219a99c4668eb4396ca383c0311d509`, `filelock==4.3.0`): exited `0` with `No known vulnerabilities found`.
+   - `requirements/runtime.lock` (SHA-256 `13bb49973242a35c068e0410694f666e58e4f7e8508866e7e42f2289c9f44d76`, unchanged): exited `0` with `No known vulnerabilities found`.
 
-5. **Dry-run resolution proof.** `python3 -m pip install --dry-run --quiet --requirement requirements/development.lock` (with `--require-hashes` and `--only-binary :all:` enforced by the lock) exited `0` in the development container.
+5. **Dry-run resolution proof.** In the `development` container image built from the previous lock (`filelock==4.2.1`), `python3 -m pip install --dry-run --quiet --report - --requirement requirements/development.lock` (with `--require-hashes` and `--only-binary :all:` enforced by the lock's own option lines) exited `0`. Its `--report` JSON `install` list contains **exactly one entry** (`filelock` `4.3.0`, `is_yanked: false`, `sha256:f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979`), proving only `filelock 4.3.0` moves and no transitive distribution changes.
 
 6. **No standing update authority.** A later advisory is a later change, with its own class, evidence, and Owner approval.
 
