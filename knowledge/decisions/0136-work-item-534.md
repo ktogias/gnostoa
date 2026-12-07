@@ -25,6 +25,24 @@ sources:
   - id: evidence-309b90fbe795ff4969ead10a6726f1bdad86c239354e83aa6372e21f9027d9d1
     resource: "https://github.com/github/advisory-database/blob/a4a3562140a6d6b9caa054f0648bf2c881e092ae/advisories/github-reviewed/2026/12/GHSA-q5j8-xrw5-8mhf/GHSA-q5j8-xrw5-8mhf.json"
     title: "GHSA-q5j8-xrw5-8mhf / CVE-2026-144391 (filelock < 4.3.0, fixed 4.3.0, low severity)"
+  - id: evidence-f1c34ef0a4fd38a509a482cbaa8088f5b6ce213a78c5acdd8c1fbccb18f5d485
+    resource: "https://github.com/ktogias/gnostoa/blob/a94b8346499691b82993eeb3fe3e8f82ace7a2bb/knowledge/decisions/0062-require-proportionate-prior-art-and-reuse-review.md"
+    title: "Proportionate prior-art and reuse review"
+  - id: evidence-b4cec1da5facab04dd1eb3eab47f9dc08770560f24065b990e62f49fdb934c51
+    resource: "https://github.com/ktogias/gnostoa/blob/a94b8346499691b82993eeb3fe3e8f82ace7a2bb/knowledge/decisions/0095-refresh-vulnerable-development-dependency-pins.md"
+    title: "Refresh vulnerable development dependency pins"
+  - id: evidence-df4b2a1cf68b2cf937ef6369f26889e5b05cb88b8d83693fbf91cbc9baaa30ac
+    resource: "https://github.com/ktogias/gnostoa/blob/a94b8346499691b82993eeb3fe3e8f82ace7a2bb/knowledge/decisions/0099-route-the-architecture-inheritance-gate-from-source.md"
+    title: "Route the architecture-inheritance gate from source"
+  - id: evidence-af0eb8e0e201078ce4bf24b34b5f60f73fa3ed92e5f552f29992b212beecbd38
+    resource: "https://github.com/ktogias/gnostoa/blob/a94b8346499691b82993eeb3fe3e8f82ace7a2bb/knowledge/decisions/0115-refresh-the-development-lock-certifi-for-a-compromised-root.md"
+    title: "Refresh the development lock certifi pin (evidence pattern)"
+  - id: evidence-46b7e59e4d4032eb8e42164e1cecdad0d3e85cc6668337424217c47debc7b257
+    resource: "https://github.com/ktogias/gnostoa/blob/a94b8346499691b82993eeb3fe3e8f82ace7a2bb/knowledge/decisions/0116-refresh-the-development-lock-filelock-and-setuptools-pins.md"
+    title: "Refresh the development lock filelock and setuptools pins (evidence pattern)"
+  - id: evidence-dd661ca7537935eede8f4affea78eb07900e9c7f7dd3a23646b8b7e54916b3bf
+    resource: "https://github.com/ktogias/gnostoa/blob/a94b8346499691b82993eeb3fe3e8f82ace7a2bb/knowledge/decisions/0121-refresh-the-development-lock-msgpack-pin.md"
+    title: "Refresh the development lock msgpack pin (evidence pattern)"
 x-project-knowledge:
   id: kit.decision.0136.work-item-534
   owners:
@@ -34,6 +52,18 @@ x-project-knowledge:
   relations:
     - kind: references
       target: /decisions/0112-admit-merges-through-a-required-provider-neutral-merge-admission-verdict.md
+    - kind: references
+      target: /decisions/0062-require-proportionate-prior-art-and-reuse-review.md
+    - kind: references
+      target: /decisions/0095-refresh-vulnerable-development-dependency-pins.md
+    - kind: references
+      target: /decisions/0099-route-the-architecture-inheritance-gate-from-source.md
+    - kind: references
+      target: /decisions/0115-refresh-the-development-lock-certifi-for-a-compromised-root.md
+    - kind: references
+      target: /decisions/0116-refresh-the-development-lock-filelock-and-setuptools-pins.md
+    - kind: references
+      target: /decisions/0121-refresh-the-development-lock-msgpack-pin.md
 ---
 
 # Restore required verification for development.lock
@@ -57,8 +87,8 @@ No custom work was written. The repository already owns the mechanism that found
 3. **Consumer compatibility.** In the development image, `filelock` is required only by `CacheControl`'s `filecache` extra (`BaseFileLock`, `FileLock`, `UnixFileLock`), which remains compatible with `filelock==4.3.0`.
 
 4. **`pip_audit` before and after, bound to the exact lock SHA-256.**
-   - Before (`gnostoa-main`, `filelock==4.2.1`): `development_audit` failed in run `47702283677`.
-   - After (`requirements/development.lock`, SHA-256 `61d1533237e32f86e0a91c845566761e1219a99c4668eb4396ca383c0311d509`): `python3 -m pip_audit -r requirements/development.lock --no-deps --disable-pip` exited `0` with `No known vulnerabilities found`.
+   - Before (`gnostoa-main`, `requirements/development.lock`, SHA-256 `bb6565714c919f95a115e92e23c5c78786f4c571eae61d62ffcb645e88f400e1`, `filelock==4.2.1`): `development_audit` failed in run `47702283677` (`GHSA-q5j8-xrw5-8mhf` / `CVE-2026-144391`).
+   - After (`requirements/development.lock`, SHA-256 `61d1533237e32f86e0a91c845566761e1219a99c4668eb4396ca383c0311d509`, `filelock==4.3.0`): `python3 -m pip_audit -r requirements/development.lock --no-deps --disable-pip` exited `0` with `No known vulnerabilities found`.
 
 5. **Dry-run resolution proof.** `python3 -m pip install --dry-run --quiet --requirement requirements/development.lock` (with `--require-hashes` and `--only-binary :all:` enforced by the lock) exited `0` in the development container.
 
