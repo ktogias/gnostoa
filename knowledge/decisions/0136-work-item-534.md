@@ -41,9 +41,9 @@ Required verification fails on the protected input `requirements/development.loc
 
 ## Decision
 
-Review the pinned replacement of `requirements/development.lock` and this Decision in the same Change Request. Keep the replacement from the verified candidate byte for byte. Run the required checks again on the combined revision and require the repository Owner’s review for that revision. The protected Decision cited in the Change Request governs merge admission. This draft requests an Owner decision for the replacement itself.
+Review the pinned `requirements/development.lock` replacement updating `filelock` from `4.2.1` to `4.3.0` (resolving the required verification failure in run `47702283677`) together with this Decision in the same Change Request. Keep the replacement from the verified candidate byte for byte. Run the required checks again on the combined revision and require the repository Owner’s review for that revision. Decision 0112 governs merge admission; this Decision requests Owner approval for the `filelock` `4.2.1` to `4.3.0` replacement itself.
 
 ## Consequences
 
-- Leave the current input in place. Required verification remains blocked until another admitted change repairs that input.
+- If adopted, `requirements/development.lock` is updated to `filelock==4.3.0` and required verification is restored on the combined revision. If declined, the current input remains in place and required verification remains blocked until another admitted change repairs it.
 - Review this draft together with the retained repair. Verification and Owner approval cover the same revision. The proposal grants no scope for other changes.
