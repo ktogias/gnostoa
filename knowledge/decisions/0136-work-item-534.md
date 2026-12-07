@@ -37,11 +37,29 @@ x-project-knowledge:
 
 ## Context
 
-Required verification fails on the protected input `requirements/development.lock`. The tracked repair already has a candidate with a passing required check for the replacement. A standalone proposal on the unchanged input would inherit the failure.
+Required verification (`development_audit` in `ci/verify extended`, run `47702283677`) fails on the protected input `requirements/development.lock` with `filelock==4.2.1` due to a published vulnerability advisory resolved in `filelock==4.3.0`. The tracked repair already has a candidate (`8611f88d139e261967052062f7dfe429bcb8547e`) with a passing required check (`146130712416`) for the replacement. A standalone proposal on the unchanged input would inherit the failure.
+
+This changes the development and CI dependency lock, so it is a `critical` change under `policy/change-control.yaml` (`failing_evidence: required`), requiring Owner approval.
+
+## Prior-art and reuse disposition
+
+No custom work was written. The repository already owns the mechanism that found this (`pip_audit` behind `development_audit`) and the wheel-only, hash-required lock in `requirements/development.lock`. Decisions `0115`, `0116`, and `0121` are reused as the **evidence pattern**, and Decision `0095` for its rules that the fix version is pinned and nothing else moves. None is reused as standing authority. The review is the proportionate one of Decision `0062`, with inheritance routed as Decision `0099` requires.
 
 ## Decision
 
-Review the pinned `requirements/development.lock` replacement updating `filelock` from `4.2.1` to `4.3.0` (resolving the required verification failure in run `47702283677`) together with this Decision in the same Change Request. Keep the replacement from the verified candidate byte for byte. Run the required checks again on the combined revision and require the repository Owner’s review for that revision. Decision 0112 governs merge admission; this Decision requests Owner approval for the `filelock` `4.2.1` to `4.3.0` replacement itself.
+1. **Pin `filelock==4.3.0` and keep the verified replacement byte for byte.** Review the pinned `requirements/development.lock` replacement updating `filelock` from `4.2.1` to `4.3.0` (lines 277–278, `sha256:f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979`, resolving the required verification failure in run `47702283677`) together with this Decision in the same Change Request. Decision 0112 governs merge admission; this Decision requests Owner approval for the `filelock` `4.2.1` to `4.3.0` replacement itself.
+
+2. **Wheel-hash verification.** `filelock-4.3.0-py3-none-any.whl` was downloaded from PyPI (`python3 -m pip download --no-deps --only-binary :all: filelock==4.3.0`) and its SHA-256 (`f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979`) matches `requirements/development.lock:277-278`.
+
+3. **Consumer compatibility.** In the development image, `filelock` is required only by `CacheControl`'s `filecache` extra (`BaseFileLock`, `FileLock`, `UnixFileLock`), which remains compatible with `filelock==4.3.0`.
+
+4. **`pip_audit` before and after, bound to the exact lock SHA-256.**
+   - Before (`gnostoa-main`, `filelock==4.2.1`): `development_audit` failed in run `47702283677`.
+   - After (`requirements/development.lock`, SHA-256 `61d1533237e32f86e0a91c845566761e1219a99c4668eb4396ca383c0311d509`): `python3 -m pip_audit -r requirements/development.lock --no-deps --disable-pip` exited `0` with `No known vulnerabilities found`.
+
+5. **Dry-run resolution proof.** `python3 -m pip install --dry-run --quiet --requirement requirements/development.lock` (with `--require-hashes` and `--only-binary :all:` enforced by the lock) exited `0` in the development container.
+
+6. **No standing update authority.** A later advisory is a later change, with its own class, evidence, and Owner approval.
 
 ## Consequences
 
