@@ -43,6 +43,9 @@ sources:
   - id: evidence-dd661ca7537935eede8f4affea78eb07900e9c7f7dd3a23646b8b7e54916b3bf
     resource: "https://github.com/ktogias/gnostoa/blob/a94b8346499691b82993eeb3fe3e8f82ace7a2bb/knowledge/decisions/0121-refresh-the-development-lock-msgpack-pin.md"
     title: "Refresh the development lock msgpack pin (evidence pattern)"
+  - id: evidence-b66190125f9f2a21c5a8d59362d24f1dd838a50b763160a4ef5a357f01222696
+    resource: "https://github.com/ktogias/gnostoa/actions/runs/47702283677/artifacts/16010650225"
+    title: "Original machine-readable CI audit"
 x-project-knowledge:
   id: kit.decision.0136.refresh-the-development-lock-filelock-pin
   owners:
@@ -98,7 +101,7 @@ No custom work was written. The repository already owns the mechanism that found
    python3 -m pip_audit --no-deps --strict --progress-spinner off --requirement requirements/development.lock
    python3 -m pip_audit --no-deps --strict --progress-spinner off --requirement requirements/runtime.lock
    ```
-   - Before (`gnostoa-main`, `requirements/development.lock`, SHA-256 `bb6565714c919f95a115e92e23c5c78786f4c571eae61d62ffcb645e88f400e1`, `filelock==4.2.1`): `development_audit` failed in run `47702283677` (`GHSA-q5j8-xrw5-8mhf` / `CVE-2026-144391`, `filelock < 4.3.0`, fixed `4.3.0`, low severity). The original machine-readable `pip_audit` output from run `47702283677` (`extended` job `146249077082`) is not recoverable from the retained failed job logs, so the raw finding count of `30` stated in the PR description cannot be independently verified or reconciled against aliases from that historical run; no unverified identifiers or severities are fabricated. Because `git diff gnostoa-main -- requirements/development.lock` changes only `filelock` from `4.2.1` to `4.3.0`, all vulnerabilities resolved by this change are those affecting `filelock==4.2.1` and fixed in `filelock==4.3.0`.
+   - Before (`gnostoa-main`, `requirements/development.lock`, SHA-256 `bb6565714c919f95a115e92e23c5c78786f4c571eae61d62ffcb645e88f400e1`, `filelock==4.2.1`): `development_audit` failed in run `47702283677` (`extended` job `146249077082`), and its archived [Original CI audit artifact](https://github.com/ktogias/gnostoa/actions/runs/47702283677/artifacts/16010650225) (audit JSON SHA-256 `b66190125f9f2a21c5a8d59362d24f1dd838a50b763160a4ef5a357f01222696`) records 30 raw observations in 30 distinct alias groups against `filelock==4.2.1` (all fixed in `filelock==4.3.0`, enumerated in the [Archived dependency audit evidence](#archived-dependency-audit-evidence) table below). Because `git diff gnostoa-main -- requirements/development.lock` changes only `filelock` from `4.2.1` to `4.3.0`, all vulnerabilities resolved by this change are those affecting `filelock==4.2.1` and fixed in `filelock==4.3.0`.
    - After (`requirements/development.lock`, SHA-256 `61d1533237e32f86e0a91c845566761e1219a99c4668eb4396ca383c0311d509`, `filelock==4.3.0`): reconstructed `pip_audit --format json` run on `2026-12-08` in the development container exited `0` with `No known vulnerabilities found` (0 vulnerabilities across all 70 pinned dependencies).
    - `requirements/runtime.lock` (SHA-256 `13bb49973242a35c068e0410694f666e58e4f7e8508866e7e42f2289c9f44d76`, unchanged): exited `0` with `No known vulnerabilities found`.
 
