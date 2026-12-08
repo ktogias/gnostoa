@@ -73,7 +73,9 @@ x-project-knowledge:
 
 ## Context
 
-Required verification (`development_audit` in `ci/verify extended`, run `47702283677`) fails on the protected input `requirements/development.lock` with `filelock==4.2.1` due to published vulnerability advisories (including `GHSA-q5j8-xrw5-8mhf` / `CVE-2026-144391`, low severity) resolved in `filelock==4.3.0`. The tracked repair already has a candidate (`8611f88d139e261967052062f7dfe429bcb8547e`) with a passing required check (`146130712416`) for the replacement. A standalone proposal on the unchanged input would inherit the failure.
+Required verification (`development_audit` in `ci/verify extended`, Issue #534's earlier failing run `47574028607` and archived audit run `47702283677`) fails on the protected input `requirements/development.lock` with `filelock==4.2.1` due to published vulnerability advisories (including `GHSA-q5j8-xrw5-8mhf` / `CVE-2026-144391`, low severity) resolved in `filelock==4.3.0`. The tracked repair already has a candidate (`8611f88d139e261967052062f7dfe429bcb8547e`) with a passing required check (`146130712416`) for the replacement. A standalone proposal on the unchanged input would inherit the failure.
+
+**Chronology violation (`AGENTS.md` verification-first).** Commit `8611f88d139e261967052062f7dfe429bcb8547e` (`2026-12-06T14:46:41Z`) modified `requirements/development.lock` before Decision 0136 was generated (`2026-12-06T15:07:29Z`) and before run `47702283677` (`2026-12-06T21:11:08Z`); Issue #534's earlier failing run `47574028607` is the pre-existing failing evidence on `requirements/development.lock` before `8611f88d1`, whereas `47702283677` is a later run on `d3d461a9687daf91fb92fa599f210e8de7a21a53` and the `2026-12-08` `pip_audit` run is reconstructed post-hoc evidence rather than test-first chronology.
 
 This changes the development and CI dependency lock, so it is a `critical` change under `policy/change-control.yaml` (`failing_evidence: required`), requiring Owner approval.
 
@@ -93,6 +95,7 @@ No custom work was written. The repository already owns the mechanism that found
    - Zip metadata (`filelock-4.3.0.dist-info/METADATA`): `Name: filelock`, `Version: 4.3.0`, `Requires-Python: >=3.11` (covering supported Python 3.11 and 3.12).
    - Required dependencies: none.
    - Index status: `is_yanked: false` (not yanked).
+   - Renderer provenance: commit `8611f88d139e261967052062f7dfe429bcb8547e` updated `requirements/development.lock` directly without documenting a `python -m tools.requirements_lock --lock requirements/development.lock --write` run; the wheel hash, metadata, and `is_yanked: false` status were verified directly against PyPI and `requirements/development.lock:277-278`.
 
 3. **Consumer compatibility.** In the development image, `filelock` is required only by `CacheControl`'s `filecache` extra (`BaseFileLock`, `FileLock`, `UnixFileLock`), which `pip-audit`'s cache uses. `filelock` 4.0.0's breaking changes were confined to `SoftReadWriteLock`. `CacheControl`'s `FileCache` imports `BaseFileLock` and uses `FileLock(path + ".lock")`; exercising `FileCache.set`, `FileCache.get`, and `FileCache.delete` under `UnixFileLock` in the development container succeeded (`get` returned the stored bytes and `delete` removed the entry).
 
