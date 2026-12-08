@@ -82,13 +82,14 @@ No custom work was written. The repository already owns the mechanism that found
 
 1. **Pin `filelock==4.3.0` and keep the verified replacement byte for byte.** Review the pinned `requirements/development.lock` replacement updating `filelock` from `4.2.1` to `4.3.0` (lines 277–278, `sha256:f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979`, resolving the required verification failure in run `47702283677`) together with this Decision in the same Change Request. Decision 0112 governs merge admission; this Decision requests Owner approval for the `filelock` `4.2.1` to `4.3.0` replacement itself.
 
-2. **Wheel-hash verification.** `filelock-4.3.0-py3-none-any.whl` (244 kB) was downloaded from PyPI (`python3 -m pip download --no-deps --only-binary :all: filelock==4.3.0`) and inspected via `pip install --dry-run --quiet --report - --requirement requirements/development.lock`:
-   - `Name`: `filelock`, `Version`: `4.3.0`, `Requires-Python`: `>=3.11` (covering supported Python 3.11 and 3.12).
+2. **Wheel-hash verification.** `filelock-4.3.0-py3-none-any.whl` was downloaded from PyPI into a separate temporary directory (`python3 -m pip download --no-deps --only-binary :all: --dest <tmpdir> filelock==4.3.0`) and read as a zip without executing it:
+   - Exact size: `244,553` bytes, matching the index.
+   - SHA-256, computed locally from the downloaded wheel bytes: `f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979`, matching `requirements/development.lock:277-278` and the PyPI index `archive_info.hashes.sha256`.
+   - Zip metadata (`filelock-4.3.0.dist-info/METADATA`): `Name: filelock`, `Version: 4.3.0`, `Requires-Python: >=3.11` (covering supported Python 3.11 and 3.12).
    - Required dependencies: none.
    - Index status: `is_yanked: false` (not yanked).
-   - SHA-256: `f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979`, matching both `requirements/development.lock:277-278` and the PyPI index `archive_info.hashes.sha256`.
 
-3. **Consumer compatibility.** In the development image, `filelock` is required only by `CacheControl`'s `filecache` extra (`BaseFileLock`, `FileLock`, `UnixFileLock`), which `pip-audit`'s cache uses. The `4.2.1` to `4.3.0` update introduces no breaking changes to `BaseFileLock`, `FileLock`, or `UnixFileLock` (the `SoftReadWriteLock` breaking change was in `4.0.0`), and `CacheControl`'s `filecache` remains compatible with `FileLock` / `UnixFileLock` in the development container.
+3. **Consumer compatibility.** In the development image, `filelock` is required only by `CacheControl`'s `filecache` extra (`BaseFileLock`, `FileLock`, `UnixFileLock`), which `pip-audit`'s cache uses. `filelock` 4.0.0's breaking changes were confined to `SoftReadWriteLock`. `CacheControl`'s `FileCache` imports `BaseFileLock` and uses `FileLock(path + ".lock")`; exercising `FileCache.set`, `FileCache.get`, and `FileCache.delete` under `UnixFileLock` in the development container succeeded (`get` returned the stored bytes and `delete` removed the entry).
 
 4. **`pip_audit` before and after, bound to the exact lock SHA-256.** Run in the repository's `development` container image (`Python 3.12.14`, `pip-audit 2.10.1`) with:
    ```
