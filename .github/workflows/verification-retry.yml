@@ -1,0 +1,62 @@
+name: Verification retry
+
+on:
+  repository_dispatch:
+    types: [gnostoa-verification-retry]
+  workflow_dispatch:
+    inputs:
+      pull_number:
+        description: Pull Request number
+        required: true
+        type: number
+      run_id:
+        description: Failed verification workflow run ID
+        required: true
+        type: string
+      head_sha:
+        description: Exact 40-character PR head SHA
+        required: true
+        type: string
+      nonce:
+        description: Optional request nonce
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: verification-retry-${{ github.event.client_payload.pull_number || inputs.pull_number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    if: >-
+      github.ref == 'refs/heads/main'
+      && (github.event_name == 'workflow_dispatch'
+          || (github.event_name == 'repository_dispatch'
+              && github.event.action == 'gnostoa-verification-retry'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+    steps:
+      # actions/checkout v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Authorize and execute bounded verification retry
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PULL_NUMBER: ${{ github.event.client_payload.pull_number || inputs.pull_number }}
+          RUN_ID: ${{ github.event.client_payload.run_id || inputs.run_id }}
+          HEAD_SHA: ${{ github.event.client_payload.head_sha || inputs.head_sha }}
+          NONCE: ${{ github.event.client_payload.nonce || inputs.nonce || '' }}
+        run: |
+          python3 -m tools.verification_retry \
+            --repo "${GITHUB_REPOSITORY}" \
+            --pull-number "${PULL_NUMBER}" \
+            --run-id "${RUN_ID}" \
+            --head-sha "${HEAD_SHA}" \
+            --nonce "${NONCE}"
