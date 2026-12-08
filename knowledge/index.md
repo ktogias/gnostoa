@@ -139,7 +139,7 @@ inherited, copied or loaded by adopting projects.
 - [Read a written merge-admission check back within a bound, and cancel one that no read confirms](decisions/0135-read-a-written-merge-admission-check-back-within-a-bound.md)
 - [Coalesce merge-admission requests by pull request, and publish each head's check one at a time](decisions/0133-coalesce-merge-admission-requests-by-pull-request.md)
 - [Read an Owner-declared frozen evidence archive whole for M13, and show its markers for the approval](decisions/0134-read-an-owner-declared-frozen-evidence-archive-whole-for-m13.md)
-- [Restore required verification for development.lock](decisions/0136-work-item-534.md)
+- [Restore required verification for development.lock](decisions/0136-refresh-the-development-lock-filelock-pin.md)
 - [Prevent policy drift](requirements/prevent-policy-drift.md)
 - [Traceable change control](requirements/reviewed-change-control.md)
 - [Require explicit admission for retrospective findings](requirements/retrospective-findings-require-explicit-admission.md)
