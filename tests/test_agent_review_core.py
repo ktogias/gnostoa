@@ -1932,6 +1932,95 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertIn("turns=41/40", produced.text)
         self.assertIn("Missing coverage:", produced.text)
 
+    def test_partial_text_exceeding_display_budget_keeps_usage_and_coverage_notice(
+        self,
+    ) -> None:
+        """Usage and missing-coverage notice appear before partial text so display
+        truncation (60k UTF-16 units / 65536 UTF-8 bytes) cannot drop them."""
+        from tools import agent_review_claude_code as claude
+
+        long_partial = "x" * 66000
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "assistant",
+                            "message": {
+                                "content": [{"type": "text", "text": long_partial}]
+                            },
+                        },
+                        {
+                            "type": "result",
+                            "subtype": "error_max_turns",
+                            "is_error": False,
+                            "num_turns": 40,
+                            "result": "",
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution, configured_turns=40)
+        self.assertEqual("incomplete", produced.status)
+        prefix = produced.text[:60000]
+        self.assertIn("turns=40/40", prefix)
+        self.assertIn("Missing coverage:", prefix)
+
+    def test_trailing_turn_after_result_envelope_ignores_non_terminal_result_usage(
+        self,
+    ) -> None:
+        """A result envelope followed by another turn is not terminal, so neither
+        run_succeeded nor usage/subtype extraction treats it as authoritative."""
+        from tools import agent_review_claude_code as claude
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "result",
+                            "subtype": "error_max_turns",
+                            "is_error": False,
+                            "num_turns": 40,
+                            "result": "Partial finding.",
+                        },
+                        {
+                            "type": "assistant",
+                            "message": {
+                                "content": [{"type": "text", "text": "Trailing turn."}]
+                            },
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution, configured_turns=40)
+        self.assertEqual("incomplete", produced.status)
+        self.assertNotIn("turns=40/40", produced.text)
+        self.assertNotIn("Missing coverage:", produced.text)
+
+    def test_configured_turns_default_matches_claude_workflow_max_turns(self) -> None:
+        """read_report's default configured_turns stays aligned with --max-turns in
+        .github/workflows/claude.yml."""
+        import inspect
+        import re
+
+        from tools import agent_review_claude_code as claude
+
+        workflow = (
+            pathlib.Path(__file__).resolve().parents[1] / ".github/workflows/claude.yml"
+        ).read_text(encoding="utf-8")
+        match = re.search(r"--max-turns\s+(\d+)", workflow)
+        self.assertIsNotNone(match)
+        assert match is not None
+        default = (
+            inspect.signature(claude.read_report).parameters["configured_turns"].default
+        )
+        self.assertEqual(int(match.group(1)), default)
+
 
 if __name__ == "__main__":
     unittest.main()

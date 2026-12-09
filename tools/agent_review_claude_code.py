@@ -38,6 +38,14 @@ SECRET_PATTERNS: tuple[SecretPattern, ...] = (
 )
 
 
+def _terminal_result(turns: list[Any]) -> dict[str, Any] | None:
+    """Return the single result envelope if it ends ``turns``, else ``None``."""
+    results = [t for t in turns if isinstance(t, dict) and t.get("type") == "result"]
+    if len(results) != 1 or turns[-1] is not results[0]:
+        return None
+    return dict(results[0])
+
+
 def run_succeeded(turns: list[Any]) -> bool:
     """Return whether the execution stream ends in a successful result envelope.
 
@@ -51,14 +59,8 @@ def run_succeeded(turns: list[Any]) -> bool:
     # successful Claude result"). With two, the status came from one and the text
     # could come from another, so an error diagnostic followed by an empty success
     # was published as a finished review.
-    results = [t for t in turns if isinstance(t, dict) and t.get("type") == "result"]
-    if len(results) != 1:
-        return False
-    (only,) = results
-    # And it ends the stream. The pinned action breaks on the first result, so a real
-    # execution file never has a turn after it; one that does is not what the action
-    # writes, and its status cannot be trusted.
-    if turns[-1] is not only:
+    only = _terminal_result(turns)
+    if only is None:
         return False
     # `is False`, not falsiness: a missing, null or zero flag is the absence of a
     # failure signal, which is exactly what the rule above refuses.
@@ -116,11 +118,10 @@ def _assistant_texts(turn: Any) -> list[str]:
 
 
 def _execution_usage(turns: list[Any], *, configured_turns: int | None = None) -> str:
-    """Return a concise usage and budget summary from the result turn, if any."""
-    results = [t for t in turns if isinstance(t, dict) and t.get("type") == "result"]
-    if len(results) != 1:
+    """Return a concise usage and budget summary from the terminal result turn, if any."""
+    only = _terminal_result(turns)
+    if only is None:
         return ""
-    (only,) = results
     num_turns = only.get("num_turns")
     subtype = only.get("subtype")
     cost = only.get("total_cost_usd")
@@ -142,20 +143,20 @@ def _execution_usage(turns: list[Any], *, configured_turns: int | None = None) -
 
 
 def _result_subtype(turns: list[Any]) -> str | None:
-    """Return the subtype of the single result turn, if any."""
-    results = [t for t in turns if isinstance(t, dict) and t.get("type") == "result"]
-    if len(results) != 1:
+    """Return the subtype of the terminal result turn, if any."""
+    only = _terminal_result(turns)
+    if only is None:
         return None
-    subtype = results[0].get("subtype")
+    subtype = only.get("subtype")
     return subtype if isinstance(subtype, str) and subtype else None
 
 
 def _result_num_turns(turns: list[Any]) -> int | None:
-    """Return the integer num_turns of the single result turn, if any."""
-    results = [t for t in turns if isinstance(t, dict) and t.get("type") == "result"]
-    if len(results) != 1:
+    """Return the integer num_turns of the terminal result turn, if any."""
+    only = _terminal_result(turns)
+    if only is None:
         return None
-    num_turns = results[0].get("num_turns")
+    num_turns = only.get("num_turns")
     return (
         num_turns
         if isinstance(num_turns, int) and not isinstance(num_turns, bool)
@@ -208,12 +209,12 @@ def read_report(
             )
         return unavailable("The reviewer produced no final text.")
     if not complete and usage:
-        if turn_limit_failure:
-            report = (
-                f"{report}\n\n{usage}\n"
-                "Missing coverage: the run did not finish within the configured budget; "
-                "unexamined scope remains."
-            )
-        else:
-            report = f"{report}\n\n{usage}"
+        notice = (
+            f"{usage}\n"
+            "Missing coverage: the run did not finish within the configured budget; "
+            "unexamined scope remains."
+            if turn_limit_failure
+            else usage
+        )
+        report = f"{notice}\n\n{report}"
     return AgentReport("complete" if complete else "incomplete", report, False)
