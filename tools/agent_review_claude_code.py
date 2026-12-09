@@ -150,6 +150,19 @@ def _result_subtype(turns: list[Any]) -> str | None:
     return subtype if isinstance(subtype, str) and subtype else None
 
 
+def _result_num_turns(turns: list[Any]) -> int | None:
+    """Return the integer num_turns of the single result turn, if any."""
+    results = [t for t in turns if isinstance(t, dict) and t.get("type") == "result"]
+    if len(results) != 1:
+        return None
+    num_turns = results[0].get("num_turns")
+    return (
+        num_turns
+        if isinstance(num_turns, int) and not isinstance(num_turns, bool)
+        else None
+    )
+
+
 def read_report(
     execution_file: pathlib.Path, *, configured_turns: int | None = 40
 ) -> AgentReport:
@@ -172,6 +185,14 @@ def read_report(
         return unavailable("The execution output was not a list of turns.")
     report, complete = final_report(turns)
     usage = _execution_usage(turns, configured_turns=configured_turns)
+    num_turns = _result_num_turns(turns)
+    if (
+        complete
+        and configured_turns is not None
+        and num_turns is not None
+        and num_turns > configured_turns
+    ):
+        complete = False
     if not report.strip():
         if usage and _result_subtype(turns) == "error_max_turns":
             return AgentReport(

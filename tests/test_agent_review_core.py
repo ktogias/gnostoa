@@ -1865,6 +1865,34 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertEqual("unavailable", produced.status)
         self.assertEqual("The reviewer produced no final text.", produced.reason)
 
+    def test_success_exceeding_configured_turns_is_incomplete(self) -> None:
+        """A result declaring success with num_turns > configured_turns is classified
+        as incomplete while preserving its report text and usage."""
+        from tools import agent_review_claude_code as claude
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "result",
+                            "subtype": "success",
+                            "is_error": False,
+                            "num_turns": 41,
+                            "total_cost_usd": 1.5,
+                            "result": "Looks fine.",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution, configured_turns=40)
+        self.assertEqual("incomplete", produced.status)
+        self.assertIn("Looks fine.", produced.text)
+        self.assertIn("turns=41/40", produced.text)
+        self.assertIn("Missing coverage:", produced.text)
+
 
 if __name__ == "__main__":
     unittest.main()
