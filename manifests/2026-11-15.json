@@ -1,5 +1,5 @@
 {
- "collector_sha256": "68f7d88318f322c98b7e85f4201bee02088ce41eb14d399c655181e883e31ea5",
+ "collector_sha256": "6a71dee0db5a2ad751b9bd9bb11c9bae21e22d2a5acde91fcef65e1f610babb9",
  "collector_version": "s689-1",
  "data_through": "2026-11-15T23:51:27.849Z",
  "day": "2026-11-15",
@@ -33,7 +33,7 @@
   }
  },
  "gate": {
-  "data_files_scanned": 239,
+  "data_files_scanned": 245,
   "files": 5,
   "hits": 0,
   "result": "PASS",
@@ -47,7 +47,7 @@
   "tool_events": 1,
   "turns": 246
  },
- "report_sha256": "95acc68832653a20186630baa5352509fe800565903a556e59f1e1a9426a2a7d",
+ "report_sha256": "36880b0a5593fb6bdea1740fca15441e6e04114f140211c830f0a6beba862d0d",
  "rollup": {
   "kinds": {
    "config_changes": {},

@@ -71,6 +71,10 @@
    "description": "S780 tokens of that finish turn (the resumed conversation) (unit: tokens)",
    "type": "integer"
   },
+  "finished_ts": {
+   "description": "Observed end of the execution receipt",
+   "type": "string"
+  },
   "from_family": {
    "description": "family before the switch",
    "type": "string"
@@ -257,6 +261,10 @@
   "stalls": {
    "description": "stalls counted by the tier rule",
    "type": "integer"
+  },
+  "started_ts": {
+   "description": "Observed start of the unit or execution receipt",
+   "type": "string"
   },
   "state": {
    "description": "pull request state",

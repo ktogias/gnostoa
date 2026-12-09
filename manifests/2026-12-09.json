@@ -1,0 +1,85 @@
+{
+ "collector_sha256": "6a71dee0db5a2ad751b9bd9bb11c9bae21e22d2a5acde91fcef65e1f610babb9",
+ "collector_version": "s689-1",
+ "data_through": "2026-12-09T00:19:52.000Z",
+ "day": "2026-12-09",
+ "dropped": {},
+ "dropped_ids": {},
+ "files": {
+  "telemetry/v1/2026/12/09/decisions.jsonl": {
+   "bytes": 50705,
+   "records": 102,
+   "sha256": "cb97257c6933a83784a3bd319294cbe9716cbe7f9520f8d25264d62ea8045847"
+  },
+  "telemetry/v1/2026/12/09/delivery.jsonl": {
+   "bytes": 38826,
+   "records": 47,
+   "sha256": "9690dccfedd65fbba59be15e26d72e87be919449fb90e92a8781cdaa271838f1"
+  },
+  "telemetry/v1/2026/12/09/evaluations.jsonl": {
+   "bytes": 20062,
+   "records": 22,
+   "sha256": "164c631066db32702f9c59c76af79d27253c7ad260a7a8e7c0d2871e59eb5c35"
+  },
+  "telemetry/v1/2026/12/09/snapshots.jsonl": {
+   "bytes": 16795,
+   "records": 7,
+   "sha256": "d24e45329ec8139abc42931c9ede4ff3d4c844bb62c48246851b0d2a5d499fef"
+  }
+ },
+ "gate": {
+  "data_files_scanned": 245,
+  "files": 4,
+  "hits": 0,
+  "result": "PASS",
+  "scan_body_sha256": "a635c8a7d4dfe578c180e570997b15857176fa7c9caf1731741df313bc4490da",
+  "scanner_sha256": "00cdd2ed53d0465b6f607fd2736f5a7c608a470a33bedef7471816fb40271f85"
+ },
+ "records": {
+  "decisions": 102,
+  "delivery": 47,
+  "evaluations": 22,
+  "snapshots": 7
+ },
+ "report_sha256": "36880b0a5593fb6bdea1740fca15441e6e04114f140211c830f0a6beba862d0d",
+ "rollup": {
+  "kinds": {
+   "config_changes": {},
+   "decisions": {
+    "CONVERGENCE_ROUTED": 14,
+    "GRANT_SKIPPED": 1,
+    "INGRESS_HELD": 7,
+    "INGRESS_RELEASED": 7,
+    "OBLIGATION_STALE": 3,
+    "PROFILE_FAILOVER": 2,
+    "PR_INVENTORY_REFRESH": 14,
+    "SCHEDULE_GRANT": 1,
+    "SCHEDULE_GRANT_END": 1,
+    "SIGNAL": 52
+   },
+   "deliveries": {},
+   "delivery": {
+    "DELIVERY_COMMENT": 1,
+    "DELIVERY_ITEM": 1,
+    "DELIVERY_REGISTER": 15,
+    "DELIVERY_ROUTE": 30
+   },
+   "evaluations": {
+    "QUOTA_WEIGHT": 22
+   },
+   "flow": {},
+   "quota_readings": {},
+   "snapshots": {
+    "LIMITS": 1,
+    "POLICY": 1,
+    "ROLE_CONFIG": 4,
+    "RUNTIME": 1
+   },
+   "tool_events": {},
+   "turns": {}
+  },
+  "roles": {}
+ },
+ "schema_version": 1,
+ "total_records": 178
+}

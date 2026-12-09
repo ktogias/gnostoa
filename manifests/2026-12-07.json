@@ -1,5 +1,5 @@
 {
- "collector_sha256": "68f7d88318f322c98b7e85f4201bee02088ce41eb14d399c655181e883e31ea5",
+ "collector_sha256": "6a71dee0db5a2ad751b9bd9bb11c9bae21e22d2a5acde91fcef65e1f610babb9",
  "collector_version": "s689-1",
  "data_through": "2026-12-07T23:59:59.000Z",
  "day": "2026-12-07",
@@ -12,14 +12,14 @@
    "sha256": "02ea8defe5a97031bea93765b5dd7bf9cf20536802a142653bb7d31fff969097"
   },
   "telemetry/v1/2026/12/07/decisions.jsonl": {
-   "bytes": 3350276,
-   "records": 6311,
-   "sha256": "6d9c4cab4040f5af19a99990953a066fd81a55b99ca2b3c204caee27c68af713"
+   "bytes": 3355268,
+   "records": 6321,
+   "sha256": "a7d028acd5602f274d421d90575f0e3d48faac802a1a3575734260d1c45fbc70"
   },
   "telemetry/v1/2026/12/07/deliveries.jsonl": {
-   "bytes": 93613,
-   "records": 96,
-   "sha256": "2ed3cb0316b96133ca35adc306b9ebfbe6b494a5e174503a633de4313faa7306"
+   "bytes": 94404,
+   "records": 97,
+   "sha256": "8388d7867dc53195f443e78b77b7e4dc67a118c4d2495c2046b87a375a821458"
   },
   "telemetry/v1/2026/12/07/delivery.jsonl": {
    "bytes": 2381416,
@@ -29,7 +29,7 @@
   "telemetry/v1/2026/12/07/evaluations.jsonl": {
    "bytes": 151186,
    "records": 257,
-   "sha256": "967ac184c3f0eaae5ae496b3769475bd63a981f0f895e42f9fe46a85163576d4"
+   "sha256": "f7078aaa3d1731f3190d44dd0be726893fd9d65dedc685902a3c8e3daf38d5b2"
   },
   "telemetry/v1/2026/12/07/flow.jsonl": {
    "bytes": 15259,
@@ -58,7 +58,7 @@
   }
  },
  "gate": {
-  "data_files_scanned": 239,
+  "data_files_scanned": 245,
   "files": 10,
   "hits": 0,
   "result": "PASS",
@@ -67,8 +67,8 @@
  },
  "records": {
   "config_changes": 150,
-  "decisions": 6311,
-  "deliveries": 96,
+  "decisions": 6321,
+  "deliveries": 97,
   "delivery": 2851,
   "evaluations": 257,
   "flow": 27,
@@ -77,7 +77,7 @@
   "tool_events": 50,
   "turns": 115
  },
- "report_sha256": "95acc68832653a20186630baa5352509fe800565903a556e59f1e1a9426a2a7d",
+ "report_sha256": "36880b0a5593fb6bdea1740fca15441e6e04114f140211c830f0a6beba862d0d",
  "rollup": {
   "kinds": {
    "config_changes": {
@@ -221,5 +221,5 @@
   }
  },
  "schema_version": 1,
- "total_records": 10299
+ "total_records": 10310
 }

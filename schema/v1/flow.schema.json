@@ -102,6 +102,10 @@
    },
    "type": "array"
   },
+  "head": {
+   "description": "commit sha (public)",
+   "type": "string"
+  },
   "hold_expired_units": {
    "description": "S702 units held longer than the hold expiry",
    "type": "integer"
@@ -120,6 +124,7 @@
   },
   "kind": {
    "enum": [
+    "DELIVERY_PHASE",
     "FLOW_DAILY",
     "WIP_CLOSE",
     "WIP_DECISION",
@@ -159,6 +164,14 @@
   "over_limit": {
    "description": "S702 open pull requests above the limit",
    "type": "integer"
+  },
+  "phase_source": {
+   "description": "The authenticated observer of the phase",
+   "type": "string"
+  },
+  "phase_state": {
+   "description": "WAITING, CLEAR or UNKNOWN on the exact revision",
+   "type": "string"
   },
   "progress_kind": {
    "description": "S702 the last real progress: CRITERION_GREEN, VERDICT_ALLOW, THREADS_DOWN, DECIDED, MERGED, OPENED, NONE_OBSERVED",
@@ -214,7 +227,7 @@
    "type": "object"
   },
   "started_ts": {
-   "description": "S702 start of the unit (the pull request created_at; a Work Item: its first launched turn)",
+   "description": "Observed start of the unit or execution receipt",
    "type": "string"
   },
   "stream": {

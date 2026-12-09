@@ -347,6 +347,7 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | priority | number |  | S692 aged priority of the granted item (weight x (1 + wait / aging)) |
 | profile | string |  | CLI credential profile alias of the lane (A, A2, B, C) |
 | prompt_bytes_saved | integer | bytes | Rendered prompt bytes saved |
+| publication_created | boolean |  | The guarded Writer verified a new pull request creation |
 | publication_mode | string |  | S693 open mode (WORK_ITEM: an admitted Work Item from main; CARRIER: an Owner-decided carrier) |
 | publication_statuses | counts | publications | publications per status |
 | publications | integer |  | publications of the job |
@@ -438,6 +439,7 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | family | string |  | transport family (agy, claude, codex) |
 | finish_outcome | string |  | S780 outcome of the finish of a PAO/SAS turn cut at its tool budget or time (ANSWERED, INSUFFICIENT_EVIDENCE, REFUSED, RESUME_UNAVAILABLE, NO_ANCHOR, ...) |
 | finish_tokens | integer | tokens | S780 tokens of that finish turn (the resumed conversation) |
+| finished_ts | string |  | Observed end of the execution receipt |
 | from_family | string |  | family before the switch |
 | gate_decision | string |  | wake-gate decision of the receipt |
 | head | string |  | commit sha (public) |
@@ -466,6 +468,7 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | return_status | string |  | return delivery status |
 | source_role | string |  | role that produced the input |
 | stalls | integer |  | stalls counted by the tier rule |
+| started_ts | string |  | Observed start of the unit or execution receipt |
 | state | string |  | pull request state |
 | status | string |  | status code of the source record |
 | switch | boolean |  | the transport family switched for this turn |
@@ -593,6 +596,7 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 
 | kind | meaning |
 |---|---|
+| DELIVERY_PHASE | a change in observed verification or Owner wait on an exact revision |
 | FLOW_DAILY | S702 the daily flow metrics: WIP, age, throughput, cycle time, flow efficiency, Little's Law, and the tuned expectation |
 | WIP_CLOSE | S702 one typed close of an agent pull request (deadline missed or hold expired): closed, link |
 | WIP_DECISION | S702 one decision the pilot took and recorded (CONVERGE_ROUTE: the deadline of an aged agent pull request); S804 the convergence slots (SLOT_GRANTED, SLOT_RELEASED, WOULD_FREEZE in shadow or FROZEN, FREEZE_ENDED and SLOT_STARVED with the tokens launched on the pull request while frozen, by role, in metrics) |
@@ -624,6 +628,7 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | entered | boolean |  | S702 the condition was entered (false: left) |
 | expectation_s | number | s | S702 the age expectation of the unit class without real progress |
 | failing_criteria | strings |  | S702 merge-admission criteria failing at the latest verdict |
+| head | string |  | commit sha (public) |
 | hold_expired_units | integer |  | S702 units held longer than the hold expiry |
 | hold_predicate | string |  | S702 the S685 hold predicate or OWNER_HOLD |
 | implementer_tokens | integer | tokens | S702 Implementer tokens on the unit in the history window |
@@ -634,10 +639,12 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | op_class | string |  | S702 START, FINISH or REPLACE |
 | operation_action | string |  | operation action of a dispatch |
 | over_limit | integer |  | S702 open pull requests above the limit |
+| phase_source | string |  | The authenticated observer of the phase |
+| phase_state | string |  | WAITING, CLEAR or UNKNOWN on the exact revision |
 | progress_kind | string |  | S702 the last real progress: CRITERION_GREEN, VERDICT_ALLOW, THREADS_DOWN, DECIDED, MERGED, OPENED, NONE_OBSERVED |
 | reason | string |  | typed reason (class of the source reason) |
 | stage_counts | counts |  | S702 units per stage (STARTED, CONVERGING, MERGEABLE, MERGED, CLOSED) |
-| started_ts | string |  | S702 start of the unit (the pull request created_at; a Work Item: its first launched turn) |
+| started_ts | string |  | Observed start of the unit or execution receipt |
 | trend | string |  | S702 CONVERGING, DIVERGING, FLAT or UNKNOWN over the trend window |
 | trend_basis | string |  | S702 CRITERIA, THREADS or S697A_DIVERGENCE |
 | trend_counts | counts |  | S702 pull request units per trend (CONVERGING, DIVERGING, FLAT, UNKNOWN) |

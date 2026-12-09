@@ -720,6 +720,115 @@ def weight_rows(result):
     return rows
 
 
+def _observed_intervals(rows, group, state):
+    """Keep only closed observed intervals. Unknown readings break attribution."""
+    starts, intervals = {}, []
+    for row in sorted(rows, key=lambda value: value.get('ts') or ''):
+        key, value, at = group(row), state(row), _ts(row.get('ts'))
+        head = row.get('head')
+        if at is None:
+            continue
+        previous = starts.get(key)
+        if previous is not None and previous[1] != head:
+            starts.pop(key)
+        if value == 'WAITING':
+            starts.setdefault(key, (at, head))
+        else:
+            entry = starts.pop(key, None)
+            if value == 'CLEAR' and entry is not None and entry[0] <= at:
+                intervals.append((entry[0], at))
+    return intervals
+
+
+def _covered_seconds(intervals):
+    if not intervals:
+        return None
+    result, until = 0, float('-inf')
+    for begin, end in sorted(intervals):
+        result += max(0, end - max(begin, until))
+        until = max(until, end)
+    return round(result, 3)
+
+
+def delivery_timing(data):
+    """Join the authoritative start, execution and wait measurements by exact delivery."""
+    opens, custody, starts, phases, executions = (collections.defaultdict(list) for _ in range(5))
+    open_keys = {}
+    for row in data.get('decisions', []):
+        item, pr = _subject(row, 'target'), _subject(row, 'pr')
+        if (row.get('kind') == 'PUBLICATION_OPEN' and row.get('publication_created') is True
+                and row.get('publication_mode') == 'WORK_ITEM' and item and type(pr) is int):
+            opens[item].append(row)
+            if key := _subject(row, 'input_key'):
+                open_keys[key] = pr
+        elif row.get('kind') == 'OBLIGATION' and item:
+            custody[item].append(row)
+    for row in data.get('flow', []):
+        if row.get('kind') == 'WIP_START' and row.get('op_class') == 'START':
+            starts[_subject(row, 'target')].append(row)
+        elif row.get('kind') == 'DELIVERY_PHASE':
+            phases[_subject(row, 'pr')].append(row)
+    for row in data.get('deliveries', []):
+        if row.get('kind') != 'IMPLEMENTER_TURN' or row.get('turn_started') is not True:
+            continue
+        pr = _subject(row, 'pr') or open_keys.get(_subject(row, 'input_key'))
+        begin, end = _ts(row.get('started_ts')), _ts(row.get('finished_ts'))
+        if type(pr) is int and begin is not None and end is not None and begin <= end:
+            executions[pr].append((begin, end))
+
+    def wait_state(row):
+        if row.get('admitted') is True:
+            return 'CLEAR'
+        if row.get('kind') == 'OBLIGATION' and row.get('rule') == 'S702_WIP_LIMIT':
+            return {'WIP_LIMIT': 'WAITING', 'WIP_ADMITTED': 'CLEAR'}.get(row.get('reason'), 'UNKNOWN')
+        return 'WAITING' if row.get('reason') == 'WIP_LIMIT' and row.get('admitted') is False else 'UNKNOWN'
+
+    result = []
+    for item, attempts in sorted(opens.items()):
+        lower = float('-inf')
+        for record in sorted(attempts, key=lambda row: row.get('ts') or ''):
+            opened = _ts(record.get('ts'))
+            if opened is None or opened <= lower:
+                continue
+            pr = _subject(record, 'pr')
+
+            def window(rows):
+                return [row for row in rows if (at := _ts(row.get('ts'))) is not None and lower < at <= opened]
+
+            observed = window(custody[item])
+            verified = [row for row in observed if row.get('rule') != 'ROUTER_CLAIM']
+            admission = next((row for row in verified if row.get('reason') == 'ADMITTED'), None)
+            first = _ts(admission['ts']) if admission else None
+            eligibility = next((row for row in verified if row.get('reason') == 'NOT_ADMITTED'), None)
+            ineligible = _ts(eligibility['ts']) if eligibility else None
+            wip = window(starts[item])
+            tracked_wip = wip + [row for row in verified if row.get('rule') == 'S702_WIP_LIMIT']
+            bounds = _observed_intervals(tracked_wip, lambda _: item, wait_state)
+            work = executions[pr]
+            row = {'item': item, 'pr': pr, 'opened_at': record.get('ts'),
+                   'observed_admission_to_open_s': round(opened - first, 3) if first is not None else None,
+                   'observed_admission_wait_s': round(first - ineligible, 3)
+                   if first is not None and ineligible is not None and ineligible <= first else None,
+                   'observed_wip_wait_s': _covered_seconds(bounds),
+                   'wip_denial_observations': sum(wait_state(check) == 'WAITING' for check in tracked_wip),
+                   'last_start_decision': max(wip, key=lambda check: check.get('ts') or '').get('reason') if wip else None,
+                   'router_admission_claims': sum(check.get('rule') == 'ROUTER_CLAIM'
+                                                  and check.get('reason') in ('NOT_ADMITTED', 'HELD_BY_CONTROLLER')
+                                                  for check in observed),
+                   'implementer_pre_open_s': _covered_seconds([(start, min(end, opened))
+                                                              for start, end in work if start < opened]),
+                   'implementer_post_open_s': _covered_seconds([(max(start, opened), end)
+                                                               for start, end in work if end > opened])}
+            for name in ('CI', 'OWNER'):
+                samples = [check for check in phases[pr] if check.get('condition') == name]
+                intervals = _observed_intervals(samples, lambda check: check.get('phase_source'),
+                                                lambda check: check.get('phase_state'))
+                row[f'observed_{name.lower()}_wait_s'] = _covered_seconds(intervals)
+            result.append(row)
+            lower = opened
+    return sorted(result, key=lambda row: (row['opened_at'], row['pr']))
+
+
 def flow_report(data):
     """S702: the flow of work (stream `flow`, wip_policy's ledger): the latest daily metrics, the latest WIP view, the
     latest state of every unit, the start admissions per class and outcome, the conditions entered, the pilot's
@@ -749,6 +858,7 @@ def flow_report(data):
                 (r.get('ts') or '' for r in by_kind['WIP_TRANSITION'] if _subject(r, 'target') == t
                  and r.get('condition') == 'LEFT_WIP'), default='')],
             'starts': dict(sorted(starts.items())), 'entered': dict(sorted(entered.items())),
+            'delivery_timing': delivery_timing(data),
             'routes': [{'target': _subject(r, 'target'), 'deadline': r.get('deadline_ts')} for r in by_kind['WIP_DECISION']],
             'closes': [{'target': _subject(r, 'target'), 'closed': r.get('closed'), 'reason': r.get('reason'),
                         'conditions': r.get('conditions')} for r in by_kind['WIP_CLOSE']]}
@@ -949,6 +1059,14 @@ def markdown(result, since=None, until=None):
                                    'progress': u.get('progress_kind'), 'trend': u.get('trend'), 'blocker': u.get('blocker'),
                                    'action': u.get('action')} for u in units],
                                  ['unit', 'class', 'stage', 'age', 'idle', 'progress', 'trend', 'blocker', 'action'])
+    timings = (result.get('flow') or {}).get('delivery_timing') or []
+    if timings:
+        out += ['', '## 9. Delivery timing', '',
+                'Seconds from observed boundaries. Missing measurements are shown as dashes. '
+                'Execution and wait intervals can overlap.', '']
+        out += _table(timings[-20:], ['item', 'pr', 'observed_admission_wait_s', 'observed_admission_to_open_s',
+                                     'observed_wip_wait_s', 'implementer_pre_open_s', 'implementer_post_open_s',
+                                     'observed_ci_wait_s', 'observed_owner_wait_s'])
     return '\n'.join(out) + '\n'
 
 

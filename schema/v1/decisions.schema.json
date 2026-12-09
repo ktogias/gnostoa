@@ -579,6 +579,10 @@
    "description": "Rendered prompt bytes saved (unit: bytes)",
    "type": "integer"
   },
+  "publication_created": {
+   "description": "The guarded Writer verified a new pull request creation",
+   "type": "boolean"
+  },
   "publication_mode": {
    "description": "S693 open mode (WORK_ITEM: an admitted Work Item from main; CARRIER: an Owner-decided carrier)",
    "type": "string"
