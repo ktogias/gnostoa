@@ -2212,6 +2212,64 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
                 os.environ.clear()
                 os.environ.update(previous)
 
+    def test_the_poster_delivers_incomplete_handoff_on_failed_outcome(self) -> None:
+        """When the reviewing job fails (e.g. error_max_turns) after handing over an
+        incomplete report, the poster delivers that incomplete report, preserves
+        download retry if the artifact was not received, and never publishes a failed
+        action as a completed review.
+        """
+        poster = _load_script(POSTER)
+        posted: list[str] = []
+        poster.post_comment = lambda _u, payload, _m, _s: (
+            posted.append(payload["body"])
+            or "https://github.com/o/r/issues/7#issuecomment-1"
+        )
+        with tempfile.TemporaryDirectory() as scratch:
+            handoff = pathlib.Path(scratch) / "claude-review-report"
+            env = {
+                "RUNNER_TEMP": scratch,
+                "REPOSITORY": "o/r",
+                "ITEM_NUMBER": "7",
+                "HEAD_SHA": "b" * 40,
+                "REVIEW_OUTCOME": "failure",
+                "RUN_URL": "https://github.com/o/r/actions/runs/9",
+                "DELIVERY_SINCE": "2026-10-03T09:00:00Z",
+            }
+            # Download failed on a failed review that still handed over an artifact:
+            # refuse to post so a rerun can retry the download.
+            with mock.patch.dict(
+                os.environ,
+                {**env, "REPORT_ARTIFACT": "4242", "DOWNLOAD_OUTCOME": "failure"},
+            ):
+                self.assertEqual(1, poster.main(["post_report.py", str(handoff)]))
+            self.assertEqual([], posted)
+
+            # Received incomplete handoff on a failed review: deliver as incomplete.
+            handoff.mkdir()
+            (handoff / "status").write_text("incomplete\n", encoding="utf-8")
+            (handoff / "report.txt").write_text("Partial findings.\n", encoding="utf-8")
+            with mock.patch.dict(
+                os.environ,
+                {**env, "REPORT_ARTIFACT": "4242", "DOWNLOAD_OUTCOME": "success"},
+            ):
+                self.assertEqual(0, poster.main(["post_report.py", str(handoff)]))
+            self.assertEqual(1, len(posted))
+            self.assertIn("incomplete", posted[0].lower())
+            self.assertIn("Partial findings.", posted[0])
+
+            # Received complete handoff on a failed review: never publish as complete.
+            (handoff / "status").write_text("complete\n", encoding="utf-8")
+            (handoff / "report.txt").write_text("Looks fine.\n", encoding="utf-8")
+            with mock.patch.dict(
+                os.environ,
+                {**env, "REPORT_ARTIFACT": "4242", "DOWNLOAD_OUTCOME": "success"},
+            ):
+                self.assertEqual(0, poster.main(["post_report.py", str(handoff)]))
+            self.assertEqual(2, len(posted))
+            self.assertNotIn("Looks fine.", posted[1])
+            self.assertIn("unavailable", posted[1].lower())
+            self.assertIn("did not complete", posted[1].lower())
+
     def test_the_publisher_hands_the_report_over_without_risking_the_summary(
         self,
     ) -> None:

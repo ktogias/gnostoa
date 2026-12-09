@@ -147,7 +147,7 @@ def main(argv: list[str]) -> int:
         print(f"refusing to post: {error}", file=sys.stderr)
         return 2
     received = directory is not None and os.environ.get("DOWNLOAD_OUTCOME") == "success"
-    if outcome == "success" and os.environ.get("REPORT_ARTIFACT") and not received:
+    if os.environ.get("REPORT_ARTIFACT") and not received:
         # The reviewing job handed a report over and it did not arrive here whole: a
         # failed download, not a review that never finished. The download's outcome
         # decides, since a failed one can leave part of the directory behind. Posting
@@ -161,7 +161,12 @@ def main(argv: list[str]) -> int:
         )
         return 1
     if outcome != "success":
-        kind, text, cut = "failed", "", False
+        if directory is None:
+            kind, text, cut = "failed", "", False
+        else:
+            kind, text, cut = read_handoff(directory)
+            if kind != "incomplete":
+                kind, text, cut = "failed", "", False
     elif directory is None:
         kind, text, cut = "unavailable", "", False
     else:
