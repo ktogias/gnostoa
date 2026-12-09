@@ -1932,6 +1932,33 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertIn("turns=41/40", produced.text)
         self.assertIn("Missing coverage:", produced.text)
 
+    def test_empty_success_exceeding_configured_turns_is_incomplete(self) -> None:
+        """An empty result declaring success with num_turns > configured_turns is
+        classified as incomplete budget exhaustion rather than unavailable."""
+        from tools import agent_review_claude_code as claude
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "result",
+                            "subtype": "success",
+                            "is_error": False,
+                            "num_turns": 41,
+                            "total_cost_usd": 1.5,
+                            "result": "",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution, configured_turns=40)
+        self.assertEqual("incomplete", produced.status)
+        self.assertIn("exhausted its execution budget", produced.text)
+        self.assertIn("turns=41/40", produced.text)
+
     def test_partial_text_exceeding_display_budget_keeps_usage_and_coverage_notice(
         self,
     ) -> None:

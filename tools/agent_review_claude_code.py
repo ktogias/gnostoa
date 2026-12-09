@@ -198,7 +198,7 @@ def read_report(
         _result_subtype(turns) == "error_max_turns" or exceeded_configured_turns
     )
     if not report.strip():
-        if usage and _result_subtype(turns) == "error_max_turns":
+        if usage and turn_limit_failure:
             return AgentReport(
                 "incomplete",
                 (
