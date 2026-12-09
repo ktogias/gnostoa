@@ -141,6 +141,15 @@ def _execution_usage(turns: list[Any], *, configured_turns: int | None = None) -
     return "Execution usage: " + ", ".join(parts) + "."
 
 
+def _result_subtype(turns: list[Any]) -> str | None:
+    """Return the subtype of the single result turn, if any."""
+    results = [t for t in turns if isinstance(t, dict) and t.get("type") == "result"]
+    if len(results) != 1:
+        return None
+    subtype = results[0].get("subtype")
+    return subtype if isinstance(subtype, str) and subtype else None
+
+
 def read_report(
     execution_file: pathlib.Path, *, configured_turns: int | None = 40
 ) -> AgentReport:
@@ -164,7 +173,7 @@ def read_report(
     report, complete = final_report(turns)
     usage = _execution_usage(turns, configured_turns=configured_turns)
     if not report.strip():
-        if usage:
+        if usage and _result_subtype(turns) == "error_max_turns":
             return AgentReport(
                 "incomplete",
                 (

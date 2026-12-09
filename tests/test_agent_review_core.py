@@ -1840,6 +1840,31 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertIn("turns=40/40", produced.text)
         self.assertIn("Missing coverage:", produced.text)
 
+    def test_non_max_turns_error_without_text_returns_unavailable(self) -> None:
+        """An execution that fails for a non-turn-limit reason with no final text
+        returns unavailable rather than claiming the execution budget was exhausted."""
+        from tools import agent_review_claude_code as claude
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "result",
+                            "subtype": "error_during_execution",
+                            "is_error": True,
+                            "num_turns": 2,
+                            "result": "",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution)
+        self.assertEqual("unavailable", produced.status)
+        self.assertEqual("The reviewer produced no final text.", produced.reason)
+
 
 if __name__ == "__main__":
     unittest.main()
