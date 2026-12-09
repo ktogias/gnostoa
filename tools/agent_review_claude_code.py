@@ -186,13 +186,16 @@ def read_report(
     report, complete = final_report(turns)
     usage = _execution_usage(turns, configured_turns=configured_turns)
     num_turns = _result_num_turns(turns)
-    if (
-        complete
-        and configured_turns is not None
+    exceeded_configured_turns = (
+        configured_turns is not None
         and num_turns is not None
         and num_turns > configured_turns
-    ):
+    )
+    if complete and exceeded_configured_turns:
         complete = False
+    turn_limit_failure = (
+        _result_subtype(turns) == "error_max_turns" or exceeded_configured_turns
+    )
     if not report.strip():
         if usage and _result_subtype(turns) == "error_max_turns":
             return AgentReport(
@@ -205,9 +208,12 @@ def read_report(
             )
         return unavailable("The reviewer produced no final text.")
     if not complete and usage:
-        report = (
-            f"{report}\n\n{usage}\n"
-            "Missing coverage: the run did not finish within the configured budget; "
-            "unexamined scope remains."
-        )
+        if turn_limit_failure:
+            report = (
+                f"{report}\n\n{usage}\n"
+                "Missing coverage: the run did not finish within the configured budget; "
+                "unexamined scope remains."
+            )
+        else:
+            report = f"{report}\n\n{usage}"
     return AgentReport("complete" if complete else "incomplete", report, False)

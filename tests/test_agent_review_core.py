@@ -1865,6 +1865,45 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertEqual("unavailable", produced.status)
         self.assertEqual("The reviewer produced no final text.", produced.reason)
 
+    def test_non_max_turns_error_with_text_preserves_usage_without_budget_notice(
+        self,
+    ) -> None:
+        """An execution that fails for a non-turn-limit reason after producing text
+        preserves the partial text and usage without attributing the failure to the
+        turn budget."""
+        from tools import agent_review_claude_code as claude
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "assistant",
+                            "message": {
+                                "content": [
+                                    {"type": "text", "text": "Partial review findings."}
+                                ]
+                            },
+                        },
+                        {
+                            "type": "result",
+                            "subtype": "error_during_execution",
+                            "is_error": True,
+                            "num_turns": 2,
+                            "result": "",
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution, configured_turns=40)
+        self.assertEqual("incomplete", produced.status)
+        self.assertIn("Partial review findings.", produced.text)
+        self.assertIn("turns=2/40", produced.text)
+        self.assertNotIn("configured budget", produced.text)
+        self.assertNotIn("Missing coverage:", produced.text)
+
     def test_success_exceeding_configured_turns_is_incomplete(self) -> None:
         """A result declaring success with num_turns > configured_turns is classified
         as incomplete while preserving its report text and usage."""
