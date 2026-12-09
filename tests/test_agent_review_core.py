@@ -1776,6 +1776,70 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertEqual("unavailable", produced.status)
         self.assertEqual("The reviewer produced no final text.", produced.reason)
 
+    def test_error_max_turns_without_text_records_usage_and_incomplete(self) -> None:
+        """An execution that exhausts --max-turns with no final text publishes an
+        incomplete report recording actual usage, configured budget and missing scope."""
+        from tools import agent_review_claude_code as claude
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "result",
+                            "subtype": "error_max_turns",
+                            "is_error": False,
+                            "num_turns": 40,
+                            "total_cost_usd": 1.2345,
+                            "result": "",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution)
+        self.assertEqual("incomplete", produced.status)
+        self.assertIn("turns=40/40", produced.text)
+        self.assertIn("subtype=error_max_turns", produced.text)
+        self.assertIn("cost_usd=1.2345", produced.text)
+        self.assertIn("remaining review scope was not examined", produced.text)
+
+    def test_error_max_turns_with_partial_text_preserves_text_and_usage(self) -> None:
+        """An execution that exhausts --max-turns after emitting partial assistant text
+        preserves that text and appends usage, configured budget and missing coverage."""
+        from tools import agent_review_claude_code as claude
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "assistant",
+                            "message": {
+                                "content": [
+                                    {"type": "text", "text": "Partial finding: X."}
+                                ]
+                            },
+                        },
+                        {
+                            "type": "result",
+                            "subtype": "error_max_turns",
+                            "is_error": False,
+                            "num_turns": 40,
+                            "result": "",
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution)
+        self.assertEqual("incomplete", produced.status)
+        self.assertIn("Partial finding: X.", produced.text)
+        self.assertIn("turns=40/40", produced.text)
+        self.assertIn("Missing coverage:", produced.text)
+
 
 if __name__ == "__main__":
     unittest.main()

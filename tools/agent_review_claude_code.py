@@ -115,7 +115,35 @@ def _assistant_texts(turn: Any) -> list[str]:
     ]
 
 
-def read_report(execution_file: pathlib.Path) -> AgentReport:
+def _execution_usage(turns: list[Any], *, configured_turns: int | None = None) -> str:
+    """Return a concise usage and budget summary from the result turn, if any."""
+    results = [t for t in turns if isinstance(t, dict) and t.get("type") == "result"]
+    if len(results) != 1:
+        return ""
+    (only,) = results
+    num_turns = only.get("num_turns")
+    subtype = only.get("subtype")
+    cost = only.get("total_cost_usd")
+    parts: list[str] = []
+    if isinstance(num_turns, int) and not isinstance(num_turns, bool):
+        if configured_turns is not None:
+            parts.append(f"turns={num_turns}/{configured_turns}")
+        else:
+            parts.append(f"turns={num_turns}")
+    elif configured_turns is not None:
+        parts.append(f"configured_turns={configured_turns}")
+    if isinstance(subtype, str) and subtype:
+        parts.append(f"subtype={subtype}")
+    if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+        parts.append(f"cost_usd={cost:.4f}")
+    if not parts:
+        return ""
+    return "Execution usage: " + ", ".join(parts) + "."
+
+
+def read_report(
+    execution_file: pathlib.Path, *, configured_turns: int | None = 40
+) -> AgentReport:
     """Return the report the execution file holds, or an unavailable one saying why."""
     try:
         # Checked before the parse. The report is bounded later, but the whole
@@ -134,6 +162,22 @@ def read_report(execution_file: pathlib.Path) -> AgentReport:
     if not isinstance(turns, list):
         return unavailable("The execution output was not a list of turns.")
     report, complete = final_report(turns)
+    usage = _execution_usage(turns, configured_turns=configured_turns)
     if not report.strip():
+        if usage:
+            return AgentReport(
+                "incomplete",
+                (
+                    "The reviewer exhausted its execution budget before emitting a "
+                    f"final report; remaining review scope was not examined.\n\n{usage}"
+                ),
+                False,
+            )
         return unavailable("The reviewer produced no final text.")
+    if not complete and usage:
+        report = (
+            f"{report}\n\n{usage}\n"
+            "Missing coverage: the run did not finish within the configured budget; "
+            "unexamined scope remains."
+        )
     return AgentReport("complete" if complete else "incomplete", report, False)
