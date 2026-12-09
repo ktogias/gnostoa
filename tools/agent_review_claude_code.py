@@ -164,26 +164,8 @@ def _result_num_turns(turns: list[Any]) -> int | None:
     )
 
 
-def read_report(
-    execution_file: pathlib.Path, *, configured_turns: int | None = 40
-) -> AgentReport:
-    """Return the report the execution file holds, or an unavailable one saying why."""
-    try:
-        # Checked before the parse. The report is bounded later, but the whole
-        # execution file is materialised first, so an oversized one would consume
-        # runner memory before any bound applied -- a bound that arrives after the cost
-        # is not a bound.
-        size = execution_file.stat().st_size
-        if size > MAX_EXECUTION_BYTES:
-            return unavailable(
-                f"The execution output is too large to publish safely "
-                f"({size} bytes, limit {MAX_EXECUTION_BYTES}). The job's logs hold it."
-            )
-        turns = json.loads(execution_file.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
-        return unavailable(f"Could not read the execution output: {error}")
-    if not isinstance(turns, list):
-        return unavailable("The execution output was not a list of turns.")
+def _build_report(turns: list[object], *, configured_turns: int | None) -> AgentReport:
+    """Build an AgentReport from parsed execution turns."""
     report, complete = final_report(turns)
     usage = _execution_usage(turns, configured_turns=configured_turns)
     num_turns = _result_num_turns(turns)
@@ -218,3 +200,26 @@ def read_report(
         )
         report = f"{notice}\n\n{report}"
     return AgentReport("complete" if complete else "incomplete", report, False)
+
+
+def read_report(
+    execution_file: pathlib.Path, *, configured_turns: int | None = 40
+) -> AgentReport:
+    """Return the report the execution file holds, or an unavailable one saying why."""
+    try:
+        # Checked before the parse. The report is bounded later, but the whole
+        # execution file is materialised first, so an oversized one would consume
+        # runner memory before any bound applied -- a bound that arrives after the cost
+        # is not a bound.
+        size = execution_file.stat().st_size
+        if size > MAX_EXECUTION_BYTES:
+            return unavailable(
+                f"The execution output is too large to publish safely "
+                f"({size} bytes, limit {MAX_EXECUTION_BYTES}). The job's logs hold it."
+            )
+        turns = json.loads(execution_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        return unavailable(f"Could not read the execution output: {error}")
+    if not isinstance(turns, list):
+        return unavailable("The execution output was not a list of turns.")
+    return _build_report(turns, configured_turns=configured_turns)

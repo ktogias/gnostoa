@@ -2220,10 +2220,14 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
         """
         poster = _load_script(POSTER)
         posted: list[str] = []
-        poster.post_comment = lambda _u, payload, _m, _s: (
+
+        def _fake_post_comment(
+            _u: str, payload: dict[str, str], _m: str, _s: str
+        ) -> str:
             posted.append(payload["body"])
-            or "https://github.com/o/r/issues/7#issuecomment-1"
-        )
+            return "https://github.com/o/r/issues/7#issuecomment-1"
+
+        poster.post_comment = _fake_post_comment
         with tempfile.TemporaryDirectory() as scratch:
             handoff = pathlib.Path(scratch) / "claude-review-report"
             env = {

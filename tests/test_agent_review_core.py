@@ -2033,7 +2033,6 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         """read_report's default configured_turns stays aligned with --max-turns in
         .github/workflows/claude.yml."""
         import inspect
-        import re
 
         from tools import agent_review_claude_code as claude
 

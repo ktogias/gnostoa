@@ -116,6 +116,20 @@ def _identity() -> tuple[str, str, str, str, str] | None:
     return repository, item, head_sha, outcome, run_url
 
 
+def _resolve_report(
+    outcome: str, directory: pathlib.Path | None
+) -> tuple[str, str, bool]:
+    """Return ``(kind, text, cut)`` for the review outcome and handoff directory."""
+    if outcome != "success":
+        if directory is None:
+            return "failed", "", False
+        kind, text, cut = read_handoff(directory)
+        return (kind, text, cut) if kind == "incomplete" else ("failed", "", False)
+    if directory is None:
+        return "unavailable", "", False
+    return read_handoff(directory)
+
+
 def main(argv: list[str]) -> int:
     """Post the review handed over in ``argv[1]`` to the admitted item."""
     if len(argv) != 2:
@@ -160,17 +174,7 @@ def main(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 1
-    if outcome != "success":
-        if directory is None:
-            kind, text, cut = "failed", "", False
-        else:
-            kind, text, cut = read_handoff(directory)
-            if kind != "incomplete":
-                kind, text, cut = "failed", "", False
-    elif directory is None:
-        kind, text, cut = "unavailable", "", False
-    else:
-        kind, text, cut = read_handoff(directory)
+    kind, text, cut = _resolve_report(outcome, directory)
     rendered = render_comment(kind, text, run_url=run_url, head_sha=head_sha, cut=cut)
     body = f"{marker}\n{rendered}"
     url = f"{github.API}/repos/{repository}/issues/{item}/comments"
