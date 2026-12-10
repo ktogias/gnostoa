@@ -48,6 +48,31 @@ _MIN_FENCE = 3
 _BACKTICK_RUN = re.compile(r"`+")
 
 
+class ExecutionBudget(NamedTuple):
+    """Configured execution budget for an agent run."""
+
+    max_turns: int | None = None
+
+
+class ExecutionUsage(NamedTuple):
+    """Measured execution usage reported by a provider."""
+
+    turns: int | None = None
+    cost_usd: float | None = None
+    provider_status: str | None = None
+
+
+class ExecutionResult(NamedTuple):
+    """Provider-neutral normalized outcome of an agent execution."""
+
+    provider_complete: bool
+    report_text: str = ""
+    partial_text: str = ""
+    diagnostic: str = ""
+    usage: ExecutionUsage | None = None
+    budget_exhausted: bool = False
+
+
 class AgentReport(NamedTuple):
     """What an agent produced, as every later step needs it.
 
@@ -64,6 +89,104 @@ class AgentReport(NamedTuple):
     text: str
     cut: bool
     reason: str = ""
+    usage: ExecutionUsage | None = None
+    budget: ExecutionBudget | None = None
+    coverage: str = "unknown"
+
+
+def format_usage(
+    usage: ExecutionUsage | None, budget: ExecutionBudget | None = None
+) -> str:
+    """Render a concise human-readable usage summary from structured facts."""
+    if usage is None and (budget is None or budget.max_turns is None):
+        return ""
+    parts: list[str] = []
+    configured_turns = budget.max_turns if budget is not None else None
+    if usage is not None and usage.turns is not None:
+        if configured_turns is not None:
+            parts.append(f"turns={usage.turns}/{configured_turns}")
+        else:
+            parts.append(f"turns={usage.turns}")
+    elif configured_turns is not None:
+        parts.append(f"configured_turns={configured_turns}")
+    if usage is not None and usage.provider_status:
+        parts.append(f"subtype={usage.provider_status}")
+    if usage is not None and usage.cost_usd is not None:
+        parts.append(f"cost_usd={usage.cost_usd:.4f}")
+    if not parts:
+        return ""
+    return "Execution usage: " + ", ".join(parts) + "."
+
+
+def evaluate_execution(
+    result: ExecutionResult, budget: ExecutionBudget | None = None
+) -> AgentReport:
+    """Apply provider-neutral execution policy to a normalized ``ExecutionResult``."""
+    exceeded_budget = (
+        budget is not None
+        and budget.max_turns is not None
+        and result.usage is not None
+        and result.usage.turns is not None
+        and result.usage.turns > budget.max_turns
+    )
+    complete = result.provider_complete and not exceeded_budget
+    budget_exhausted = result.budget_exhausted or exceeded_budget
+    usage_line = format_usage(result.usage, budget)
+
+    if complete:
+        if not result.report_text.strip():
+            return unavailable("The reviewer produced no final text.")
+        body = (
+            f"{usage_line}\n\n{result.report_text}"
+            if usage_line
+            else result.report_text
+        )
+        return AgentReport(
+            "complete",
+            body,
+            False,
+            usage=result.usage,
+            budget=budget,
+            coverage="verified",
+        )
+
+    sections: list[str] = []
+    if usage_line:
+        sections.append(usage_line)
+    if budget_exhausted:
+        sections.append(
+            "Coverage: unknown/unverified (execution budget exceeded; "
+            "remaining scope may be unexamined)."
+        )
+    if result.diagnostic.strip():
+        sections.append(f"Terminal diagnostic: {result.diagnostic.strip()}")
+    evidence_text = result.partial_text.strip() or result.report_text.strip()
+    if evidence_text:
+        sections.append(evidence_text)
+
+    if not evidence_text and not result.diagnostic.strip():
+        if budget_exhausted and usage_line:
+            return AgentReport(
+                "incomplete",
+                (
+                    "The reviewer exhausted its execution budget before emitting a "
+                    f"final report; coverage is unknown/unverified.\n\n{usage_line}"
+                ),
+                False,
+                usage=result.usage,
+                budget=budget,
+                coverage="unknown",
+            )
+        return unavailable("The reviewer produced no final text.")
+
+    return AgentReport(
+        "incomplete",
+        "\n\n".join(sections),
+        False,
+        usage=result.usage,
+        budget=budget,
+        coverage="unknown",
+    )
 
 
 def unavailable(reason: str) -> AgentReport:

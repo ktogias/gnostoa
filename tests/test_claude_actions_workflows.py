@@ -2306,7 +2306,7 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
                 self.assertEqual(
                     "complete\n", (handoff / "status").read_text(encoding="utf-8")
                 )
-                self.assertEqual(
+                self.assertIn(
                     "Finding one.", (handoff / "report.txt").read_text(encoding="utf-8")
                 )
                 self.assertIn("Finding one.", summary.read_text(encoding="utf-8"))

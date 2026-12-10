@@ -1760,7 +1760,10 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
                 encoding="utf-8",
             )
             produced = claude.read_report(execution)
-        self.assertEqual(("complete", "Looks fine.", False), tuple(produced)[:3])
+        self.assertEqual("complete", produced.status)
+        self.assertIn("Looks fine.", produced.text)
+        self.assertIn("configured_turns=40", produced.text)
+        self.assertFalse(produced.cut)
 
     def test_an_empty_execution_is_an_unavailable_report_not_a_crash(self) -> None:
         """An execution file holding no turns at all has no report: `run_succeeded`
@@ -1803,7 +1806,7 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertIn("turns=40/40", produced.text)
         self.assertIn("subtype=error_max_turns", produced.text)
         self.assertIn("cost_usd=1.2345", produced.text)
-        self.assertIn("remaining review scope was not examined", produced.text)
+        self.assertIn("coverage is unknown/unverified", produced.text)
 
     def test_error_max_turns_with_partial_text_preserves_text_and_usage(self) -> None:
         """An execution that exhausts --max-turns after emitting partial assistant text
@@ -1838,7 +1841,7 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertEqual("incomplete", produced.status)
         self.assertIn("Partial finding: X.", produced.text)
         self.assertIn("turns=40/40", produced.text)
-        self.assertIn("Missing coverage:", produced.text)
+        self.assertIn("Coverage: unknown/unverified", produced.text)
 
     def test_non_max_turns_error_without_text_returns_unavailable(self) -> None:
         """An execution that fails for a non-turn-limit reason with no final text
@@ -1930,7 +1933,7 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertEqual("incomplete", produced.status)
         self.assertIn("Looks fine.", produced.text)
         self.assertIn("turns=41/40", produced.text)
-        self.assertIn("Missing coverage:", produced.text)
+        self.assertIn("Coverage: unknown/unverified", produced.text)
 
     def test_empty_success_exceeding_configured_turns_is_incomplete(self) -> None:
         """An empty result declaring success with num_turns > configured_turns is
@@ -1993,7 +1996,7 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertEqual("incomplete", produced.status)
         prefix = produced.text[:60000]
         self.assertIn("turns=40/40", prefix)
-        self.assertIn("Missing coverage:", prefix)
+        self.assertIn("Coverage: unknown/unverified", prefix)
 
     def test_trailing_turn_after_result_envelope_ignores_non_terminal_result_usage(
         self,
@@ -2046,6 +2049,88 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
             inspect.signature(claude.read_report).parameters["configured_turns"].default
         )
         self.assertEqual(int(match.group(1)), default)
+
+    def test_error_max_turns_with_diagnostic_and_assistant_finding_preserves_both(
+        self,
+    ) -> None:
+        """A failed turn-limited run with both a nonblank error diagnostic and earlier
+        assistant findings preserves both through report construction and handoff."""
+        from tools import agent_review_claude_code as claude
+        from tools import agent_review_report as report_core
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "assistant",
+                            "message": {
+                                "content": [
+                                    {
+                                        "type": "text",
+                                        "text": "Found a critical authorization bug.",
+                                    }
+                                ]
+                            },
+                        },
+                        {
+                            "type": "result",
+                            "subtype": "error_max_turns",
+                            "num_turns": 40,
+                            "is_error": True,
+                            "result": "Maximum turns exceeded.",
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution, configured_turns=40)
+            handoff_dir = pathlib.Path(scratch) / "handoff"
+            report_core.write_handoff(produced, handoff_dir)
+            delivered = report_core.read_handoff(handoff_dir)
+        self.assertEqual("incomplete", produced.status)
+        self.assertEqual("incomplete", delivered.status)
+        self.assertIn("Terminal diagnostic: Maximum turns exceeded.", delivered.text)
+        self.assertIn("Found a critical authorization bug.", delivered.text)
+        self.assertIn("Coverage: unknown/unverified", delivered.text)
+
+    def test_neutral_execution_policy_evaluates_synthetic_inputs(self) -> None:
+        """Neutral evaluate_execution classifies synthetic ExecutionResult inputs
+        without depending on Claude's JSON format."""
+        from tools.agent_review_report import (
+            ExecutionBudget,
+            ExecutionResult,
+            ExecutionUsage,
+            evaluate_execution,
+        )
+
+        budget = ExecutionBudget(max_turns=10)
+        complete = evaluate_execution(
+            ExecutionResult(
+                provider_complete=True,
+                report_text="All clear.",
+                usage=ExecutionUsage(turns=4, cost_usd=0.25, provider_status="success"),
+            ),
+            budget,
+        )
+        self.assertEqual("complete", complete.status)
+        self.assertEqual("verified", complete.coverage)
+        self.assertIn("turns=4/10", complete.text)
+        self.assertIn("All clear.", complete.text)
+
+        over_budget = evaluate_execution(
+            ExecutionResult(
+                provider_complete=True,
+                report_text="All clear.",
+                usage=ExecutionUsage(turns=11, provider_status="success"),
+            ),
+            budget,
+        )
+        self.assertEqual("incomplete", over_budget.status)
+        self.assertEqual("unknown", over_budget.coverage)
+        self.assertIn("turns=11/10", over_budget.text)
+        self.assertIn("Coverage: unknown/unverified", over_budget.text)
 
 
 if __name__ == "__main__":

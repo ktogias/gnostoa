@@ -22,7 +22,14 @@ import re
 from typing import Any
 
 from tools.agent_review_delivery import SecretPattern
-from tools.agent_review_report import AgentReport, unavailable
+from tools.agent_review_report import (
+    AgentReport,
+    ExecutionBudget,
+    ExecutionResult,
+    ExecutionUsage,
+    evaluate_execution,
+    unavailable,
+)
 
 REVIEWER_NAME = "Claude"
 # What a request must carry to be one for this agent. Matched case-insensitively, as
@@ -67,6 +74,24 @@ def run_succeeded(turns: list[Any]) -> bool:
     return only.get("is_error") is False and only.get("subtype") == "success"
 
 
+def _last_assistant_text(turns: list[Any]) -> str:
+    """Return the last non-empty assistant text block, or empty string."""
+    for turn in reversed(turns):
+        texts = _assistant_texts(turn)
+        if texts:
+            return "\n".join(texts)
+    return ""
+
+
+def _last_result_text(turns: list[Any]) -> str:
+    """Return the last non-blank result string, or empty string."""
+    for turn in reversed(turns):
+        result = _result_text(turn)
+        if result:
+            return result
+    return ""
+
+
 def final_report(turns: list[Any]) -> tuple[str, bool]:
     """Return the reviewer's final text, and whether the run that produced it finished.
 
@@ -74,18 +99,19 @@ def final_report(turns: list[Any]) -> tuple[str, bool]:
     first: a diagnostic and a report are both non-empty strings.
     """
     complete = run_succeeded(turns)
-    for turn in reversed(turns):
-        result = _result_text(turn)
+    result = _last_result_text(turns)
+    assistant = _last_assistant_text(turns)
+    if complete:
         if result:
-            return result, complete
-    # Fall back to the last assistant text block -- the assistant's, and only its
-    # text blocks. Any turn with message text used to qualify, so a user or tool
-    # turn's text, which is the reviewer's *input*, could be published as its report.
-    for turn in reversed(turns):
-        texts = _assistant_texts(turn)
-        if texts:
-            return "\n".join(texts), complete
-    return "", complete
+            return result, True
+        return assistant, True
+    if result and assistant:
+        return f"Terminal diagnostic: {result}\n\n{assistant}", False
+    if result:
+        return result, False
+    if assistant:
+        return assistant, False
+    return "", False
 
 
 def _result_text(turn: Any) -> str:
@@ -117,89 +143,62 @@ def _assistant_texts(turn: Any) -> list[str]:
     ]
 
 
-def _execution_usage(turns: list[Any], *, configured_turns: int | None = None) -> str:
-    """Return a concise usage and budget summary from the terminal result turn, if any."""
+def extract_execution(turns: list[Any]) -> ExecutionResult:
+    """Translate Claude execution turns into a neutral ``ExecutionResult``."""
     only = _terminal_result(turns)
-    if only is None:
-        return ""
-    num_turns = only.get("num_turns")
-    subtype = only.get("subtype")
-    cost = only.get("total_cost_usd")
-    parts: list[str] = []
-    if isinstance(num_turns, int) and not isinstance(num_turns, bool):
-        if configured_turns is not None:
-            parts.append(f"turns={num_turns}/{configured_turns}")
-        else:
-            parts.append(f"turns={num_turns}")
-    elif configured_turns is not None:
-        parts.append(f"configured_turns={configured_turns}")
-    if isinstance(subtype, str) and subtype:
-        parts.append(f"subtype={subtype}")
-    if isinstance(cost, (int, float)) and not isinstance(cost, bool):
-        parts.append(f"cost_usd={cost:.4f}")
-    if not parts:
-        return ""
-    return "Execution usage: " + ", ".join(parts) + "."
+    usage: ExecutionUsage | None = None
+    budget_exhausted = False
+    if only is not None:
+        raw_turns = only.get("num_turns")
+        num_turns = (
+            raw_turns
+            if isinstance(raw_turns, int) and not isinstance(raw_turns, bool)
+            else None
+        )
+        raw_cost = only.get("total_cost_usd")
+        cost_usd = (
+            float(raw_cost)
+            if isinstance(raw_cost, (int, float)) and not isinstance(raw_cost, bool)
+            else None
+        )
+        raw_subtype = only.get("subtype")
+        subtype = raw_subtype if isinstance(raw_subtype, str) and raw_subtype else None
+        budget_exhausted = subtype == "error_max_turns"
+        if num_turns is not None or cost_usd is not None or subtype is not None:
+            usage = ExecutionUsage(
+                turns=num_turns,
+                cost_usd=cost_usd,
+                provider_status=subtype,
+            )
 
-
-def _result_subtype(turns: list[Any]) -> str | None:
-    """Return the subtype of the terminal result turn, if any."""
-    only = _terminal_result(turns)
-    if only is None:
-        return None
-    subtype = only.get("subtype")
-    return subtype if isinstance(subtype, str) and subtype else None
-
-
-def _result_num_turns(turns: list[Any]) -> int | None:
-    """Return the integer num_turns of the terminal result turn, if any."""
-    only = _terminal_result(turns)
-    if only is None:
-        return None
-    num_turns = only.get("num_turns")
-    return (
-        num_turns
-        if isinstance(num_turns, int) and not isinstance(num_turns, bool)
-        else None
+    complete = run_succeeded(turns)
+    result = _last_result_text(turns)
+    assistant = _last_assistant_text(turns)
+    if complete:
+        return ExecutionResult(
+            provider_complete=True,
+            report_text=result or assistant,
+            usage=usage,
+            budget_exhausted=budget_exhausted,
+        )
+    return ExecutionResult(
+        provider_complete=False,
+        report_text="",
+        partial_text=assistant,
+        diagnostic=result,
+        usage=usage,
+        budget_exhausted=budget_exhausted,
     )
 
 
 def _build_report(turns: list[object], *, configured_turns: int | None) -> AgentReport:
     """Build an AgentReport from parsed execution turns."""
-    report, complete = final_report(turns)
-    usage = _execution_usage(turns, configured_turns=configured_turns)
-    num_turns = _result_num_turns(turns)
-    exceeded_configured_turns = (
-        configured_turns is not None
-        and num_turns is not None
-        and num_turns > configured_turns
+    budget = (
+        ExecutionBudget(max_turns=configured_turns)
+        if configured_turns is not None
+        else None
     )
-    if complete and exceeded_configured_turns:
-        complete = False
-    turn_limit_failure = (
-        _result_subtype(turns) == "error_max_turns" or exceeded_configured_turns
-    )
-    if not report.strip():
-        if usage and turn_limit_failure:
-            return AgentReport(
-                "incomplete",
-                (
-                    "The reviewer exhausted its execution budget before emitting a "
-                    f"final report; remaining review scope was not examined.\n\n{usage}"
-                ),
-                False,
-            )
-        return unavailable("The reviewer produced no final text.")
-    if not complete and usage:
-        notice = (
-            f"{usage}\n"
-            "Missing coverage: the run did not finish within the configured budget; "
-            "unexamined scope remains."
-            if turn_limit_failure
-            else usage
-        )
-        report = f"{notice}\n\n{report}"
-    return AgentReport("complete" if complete else "incomplete", report, False)
+    return evaluate_execution(extract_execution(turns), budget)
 
 
 def read_report(
