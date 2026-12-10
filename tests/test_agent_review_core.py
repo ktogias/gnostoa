@@ -2115,7 +2115,7 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
             budget,
         )
         self.assertEqual("complete", complete.status)
-        self.assertEqual("unknown", complete.coverage)
+        self.assertEqual("verified", complete.coverage)
         self.assertIn("turns=4/10", complete.text)
         self.assertIn("All clear.", complete.text)
 

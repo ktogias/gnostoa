@@ -192,7 +192,7 @@ def evaluate_execution(
         False,
         usage=result.usage,
         budget=budget,
-        coverage="unknown",
+        coverage="verified",
     )
 
 
