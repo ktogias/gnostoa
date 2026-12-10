@@ -1753,6 +1753,7 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
                             "type": "result",
                             "subtype": "success",
                             "is_error": False,
+                            "num_turns": 3,
                             "result": "Looks fine.",
                         }
                     ]
@@ -1762,7 +1763,7 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
             produced = claude.read_report(execution)
         self.assertEqual("complete", produced.status)
         self.assertIn("Looks fine.", produced.text)
-        self.assertIn("configured_turns=40", produced.text)
+        self.assertIn("turns=3/40", produced.text)
         self.assertFalse(produced.cut)
 
     def test_an_empty_execution_is_an_unavailable_report_not_a_crash(self) -> None:
