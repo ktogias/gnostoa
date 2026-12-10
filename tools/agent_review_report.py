@@ -30,6 +30,7 @@ it wrote, and a report cut off mid-write must not travel beside `complete`.
 from __future__ import annotations
 
 import errno
+import json
 import os
 import pathlib
 import re
@@ -129,8 +130,8 @@ def evaluate_execution(
         and result.usage.turns is not None
         and result.usage.turns > budget.max_turns
     )
-    complete = result.provider_complete and not exceeded_budget
     budget_exhausted = result.budget_exhausted or exceeded_budget
+    complete = result.provider_complete and not budget_exhausted
     usage_line = format_usage(result.usage, budget)
 
     if complete:
@@ -147,7 +148,7 @@ def evaluate_execution(
             False,
             usage=result.usage,
             budget=budget,
-            coverage="verified",
+            coverage="unknown",
         )
 
     sections: list[str] = []
@@ -206,7 +207,15 @@ def for_handoff(report: AgentReport) -> AgentReport:
     if len(encoded) <= HANDOFF_BYTES:
         return report
     text = encoded[:HANDOFF_BYTES].decode("utf-8", "ignore")
-    return AgentReport(report.status, text, True, report.reason)
+    return AgentReport(
+        report.status,
+        text,
+        True,
+        report.reason,
+        usage=report.usage,
+        budget=report.budget,
+        coverage=report.coverage,
+    )
 
 
 def write_handoff(report: AgentReport, directory: pathlib.Path) -> None:
@@ -223,9 +232,30 @@ def write_handoff(report: AgentReport, directory: pathlib.Path) -> None:
     """
     bounded = for_handoff(report)
     record = f"{bounded.status}\ntruncated\n" if bounded.cut else f"{bounded.status}\n"
+    meta = {
+        "coverage": bounded.coverage,
+        "usage": (
+            {
+                "turns": bounded.usage.turns,
+                "cost_usd": bounded.usage.cost_usd,
+                "provider_status": bounded.usage.provider_status,
+            }
+            if bounded.usage is not None
+            else None
+        ),
+        "budget": (
+            {"max_turns": bounded.budget.max_turns}
+            if bounded.budget is not None
+            else None
+        ),
+    }
     directory.mkdir(parents=True)
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-    for name, content in (("report.txt", bounded.text), ("status", record)):
+    for name, content in (
+        ("report.txt", bounded.text),
+        ("meta.json", json.dumps(meta, sort_keys=True) + "\n"),
+        ("status", record),
+    ):
         staged = directory / f".{name}.partial"
         descriptor = os.open(staged, flags, 0o644)
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
@@ -279,6 +309,7 @@ def read_handoff(directory: pathlib.Path) -> AgentReport:
     try:
         status = _read_bounded("status", descriptor)
         text = _read_bounded("report.txt", descriptor)
+        meta_raw = _read_bounded("meta.json", descriptor)
     except OSError:
         # Present but unreadable is still no report: the poster must say so rather
         # than fail before posting anything (a review finding on #353).
@@ -297,7 +328,42 @@ def read_handoff(directory: pathlib.Path) -> AgentReport:
         return missing
     if lines[0] == "unavailable":
         return missing
-    return AgentReport(lines[0], text, "truncated" in lines[1:])
+    usage: ExecutionUsage | None = None
+    budget: ExecutionBudget | None = None
+    coverage = "unknown"
+    if meta_raw is not None:
+        try:
+            meta = json.loads(meta_raw)
+        except ValueError:
+            return missing
+        if not isinstance(meta, dict):
+            return missing
+        raw_coverage = meta.get("coverage", "unknown")
+        if not isinstance(raw_coverage, str):
+            return missing
+        coverage = raw_coverage
+        raw_usage = meta.get("usage")
+        if raw_usage is not None:
+            if not isinstance(raw_usage, dict):
+                return missing
+            usage = ExecutionUsage(
+                turns=raw_usage.get("turns"),
+                cost_usd=raw_usage.get("cost_usd"),
+                provider_status=raw_usage.get("provider_status"),
+            )
+        raw_budget = meta.get("budget")
+        if raw_budget is not None:
+            if not isinstance(raw_budget, dict):
+                return missing
+            budget = ExecutionBudget(max_turns=raw_budget.get("max_turns"))
+    return AgentReport(
+        lines[0],
+        text,
+        "truncated" in lines[1:],
+        usage=usage,
+        budget=budget,
+        coverage=coverage,
+    )
 
 
 def enclosing_fence(text: str) -> str:
@@ -332,6 +398,15 @@ def render_summary(report: AgentReport, *, reviewer: str) -> str:
         text = encoded[:REPORT_BYTES].decode("utf-8", "ignore")
         text += f"\n\n[report truncated at {REPORT_BYTES} bytes]"
     if report.status != "complete":
+        if report.usage is not None and report.usage.provider_status == "success":
+            return (
+                "## Review incomplete\n\n"
+                "The reviewer declared a successful result, but the execution did not\n"
+                "meet the configured execution budget and is not admissible as a\n"
+                "complete review. Coverage is unknown/unverified unless independently\n"
+                "established; treat the output below as advisory evidence only.\n\n"
+                f"{neutralise(text)}\n"
+            )
         # The text is still shown -- it is the only evidence of what the run did -- but
         # never under a heading that calls it the review. A diagnostic and a report are
         # both non-empty strings, so the heading is the only thing that distinguishes

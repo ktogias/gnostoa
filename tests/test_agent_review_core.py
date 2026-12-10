@@ -2115,7 +2115,7 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
             budget,
         )
         self.assertEqual("complete", complete.status)
-        self.assertEqual("verified", complete.coverage)
+        self.assertEqual("unknown", complete.coverage)
         self.assertIn("turns=4/10", complete.text)
         self.assertIn("All clear.", complete.text)
 
@@ -2131,6 +2131,62 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertEqual("unknown", over_budget.coverage)
         self.assertIn("turns=11/10", over_budget.text)
         self.assertIn("Coverage: unknown/unverified", over_budget.text)
+
+    def test_budget_exhausted_without_max_turns_is_incomplete(self) -> None:
+        """Provider-reported budget_exhausted excludes complete even when max_turns is unset."""
+        from tools.agent_review_report import (
+            ExecutionResult,
+            ExecutionUsage,
+            evaluate_execution,
+        )
+
+        report = evaluate_execution(
+            ExecutionResult(
+                provider_complete=True,
+                report_text="All clear.",
+                usage=ExecutionUsage(turns=5, provider_status="success"),
+                budget_exhausted=True,
+            ),
+            budget=None,
+        )
+        self.assertEqual("incomplete", report.status)
+        self.assertEqual("unknown", report.coverage)
+        self.assertIn("Coverage: unknown/unverified", report.text)
+
+    def test_handoff_preserves_usage_budget_and_over_budget_summary(self) -> None:
+        """write_handoff/read_handoff preserve usage, budget and coverage so
+        render_summary distinguishes an over-budget provider-success run."""
+        from tools.agent_review_report import (
+            ExecutionBudget,
+            ExecutionResult,
+            ExecutionUsage,
+            evaluate_execution,
+            read_handoff,
+            render_summary,
+            write_handoff,
+        )
+
+        report = evaluate_execution(
+            ExecutionResult(
+                provider_complete=True,
+                report_text="All clear.",
+                usage=ExecutionUsage(
+                    turns=42, cost_usd=1.25, provider_status="success"
+                ),
+            ),
+            ExecutionBudget(max_turns=40),
+        )
+        with tempfile.TemporaryDirectory() as scratch:
+            handoff_dir = pathlib.Path(scratch) / "handoff"
+            write_handoff(report, handoff_dir)
+            restored = read_handoff(handoff_dir)
+        self.assertEqual("incomplete", restored.status)
+        self.assertEqual(report.usage, restored.usage)
+        self.assertEqual(report.budget, restored.budget)
+        self.assertEqual("unknown", restored.coverage)
+        summary = render_summary(restored, reviewer="Claude")
+        self.assertIn("The reviewer declared a successful result", summary)
+        self.assertNotIn("ended without a successful", summary)
 
 
 if __name__ == "__main__":
