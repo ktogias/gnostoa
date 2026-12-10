@@ -2274,6 +2274,41 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
             self.assertIn("unavailable", posted[1].lower())
             self.assertIn("did not complete", posted[1].lower())
 
+            # Received over-budget provider-declared success handoff on a failed review:
+            # post_report preserves structured meta.json fields into delivery.render_comment.
+            over_budget_handoff = pathlib.Path(scratch) / "over-budget-handoff"
+            from tools.agent_review_report import (
+                ExecutionBudget,
+                ExecutionResult,
+                ExecutionUsage,
+                evaluate_execution,
+                write_handoff,
+            )
+
+            over_budget_report = evaluate_execution(
+                ExecutionResult(
+                    provider_complete=True,
+                    report_text="All clear.",
+                    usage=ExecutionUsage(
+                        turns=42, cost_usd=0.614, provider_status="success"
+                    ),
+                ),
+                ExecutionBudget(max_turns=40),
+            )
+            write_handoff(over_budget_report, over_budget_handoff)
+            with mock.patch.dict(
+                os.environ,
+                {**env, "REPORT_ARTIFACT": "4242", "DOWNLOAD_OUTCOME": "success"},
+            ):
+                self.assertEqual(
+                    0, poster.main(["post_report.py", str(over_budget_handoff)])
+                )
+            self.assertEqual(3, len(posted))
+            self.assertIn("### Claude review incomplete", posted[2])
+            self.assertIn("The reviewer declared a successful result", posted[2])
+            self.assertIn("Coverage is unknown/unverified", posted[2])
+            self.assertNotIn("The reviewer did not finish.", posted[2])
+
     def test_the_publisher_hands_the_report_over_without_risking_the_summary(
         self,
     ) -> None:

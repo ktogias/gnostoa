@@ -106,7 +106,7 @@ def final_report(turns: list[Any]) -> tuple[str, bool]:
             return result, True
         return assistant, True
     if result and assistant:
-        return f"Terminal diagnostic: {result}\n\n{assistant}", False
+        return f"{result}\n\n{assistant}", False
     if result:
         return result, False
     if assistant:

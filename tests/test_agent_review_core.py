@@ -2129,9 +2129,29 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
             delivered = report_core.read_handoff(handoff_dir)
         self.assertEqual("incomplete", produced.status)
         self.assertEqual("incomplete", delivered.status)
+        self.assertEqual("Maximum turns exceeded.", delivered.diagnostic)
+        self.assertTrue(delivered.budget_exhausted)
+        self.assertIs(False, delivered.provider_complete)
         self.assertIn("Terminal diagnostic: Maximum turns exceeded.", delivered.text)
         self.assertIn("Found a critical authorization bug.", delivered.text)
         self.assertIn("Coverage: unknown/unverified", delivered.text)
+
+        from tools import agent_review_delivery as delivery
+        from tools import agent_review_github as github
+
+        comment = delivery.render_comment(
+            delivered,
+            reviewer=claude.REVIEWER_NAME,
+            poster=github.POSTED_BY,
+            provenance="Run: https://github.com/o/r/actions/runs/9 · Reviewed revision: `"
+            + "a" * 40
+            + "`",
+            secret_patterns=github.SECRET_PATTERNS + claude.SECRET_PATTERNS,
+        )
+        self.assertIn("### Claude review incomplete", comment)
+        self.assertIn("Terminal diagnostic: Maximum turns exceeded.", comment)
+        self.assertIn("Found a critical authorization bug.", comment)
+        self.assertIn("Treat the change as not reviewed.", comment)
 
     def test_neutral_execution_policy_evaluates_synthetic_inputs(self) -> None:
         """Neutral evaluate_execution classifies synthetic ExecutionResult inputs
@@ -2232,6 +2252,265 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         summary = render_summary(restored, reviewer="Claude")
         self.assertIn("The reviewer declared a successful result", summary)
         self.assertNotIn("ended without a successful", summary)
+
+    def test_structured_report_fields_survive_handoff_truncation_and_unavailable(
+        self,
+    ) -> None:
+        """AgentReport preserves diagnostic, budget_exhausted, provider_complete, usage,
+        budget and coverage across evaluate_execution, unavailable(), for_handoff()
+        truncation, and write_handoff/read_handoff with fail-closed validation."""
+        from tools.agent_review_report import (
+            HANDOFF_BYTES,
+            ExecutionBudget,
+            ExecutionResult,
+            ExecutionUsage,
+            evaluate_execution,
+            for_handoff,
+            read_handoff,
+            unavailable,
+            write_handoff,
+        )
+
+        budget = ExecutionBudget(max_turns=40)
+        usage = ExecutionUsage(
+            turns=2, cost_usd=0.05, provider_status="error_during_execution"
+        )
+        empty_err = evaluate_execution(
+            ExecutionResult(
+                provider_complete=False,
+                diagnostic="",
+                usage=usage,
+            ),
+            budget,
+        )
+        self.assertEqual("unavailable", empty_err.status)
+        self.assertEqual(usage, empty_err.usage)
+        self.assertEqual(budget, empty_err.budget)
+        self.assertEqual("", empty_err.diagnostic)
+        self.assertFalse(empty_err.budget_exhausted)
+        self.assertIs(False, empty_err.provider_complete)
+        self.assertEqual("unknown", empty_err.coverage)
+
+        unavail = unavailable(
+            "Empty output.",
+            usage=usage,
+            budget=budget,
+            diagnostic="Connection lost.",
+            budget_exhausted=False,
+            provider_complete=False,
+        )
+        self.assertEqual(unavail, for_handoff(unavail))
+
+        oversized = evaluate_execution(
+            ExecutionResult(
+                provider_complete=False,
+                partial_text="x" * (HANDOFF_BYTES + 500),
+                diagnostic="Maximum turns exceeded.",
+                budget_exhausted=True,
+                usage=ExecutionUsage(
+                    turns=40, cost_usd=1.1, provider_status="error_max_turns"
+                ),
+            ),
+            budget,
+        )
+        cut_report = for_handoff(oversized)
+        self.assertTrue(cut_report.cut)
+        self.assertEqual("Maximum turns exceeded.", cut_report.diagnostic)
+        self.assertTrue(cut_report.budget_exhausted)
+        self.assertIs(False, cut_report.provider_complete)
+        self.assertEqual(oversized.usage, cut_report.usage)
+        self.assertEqual(budget, cut_report.budget)
+        self.assertEqual("unknown", cut_report.coverage)
+
+        with tempfile.TemporaryDirectory() as scratch:
+            handoff_dir = pathlib.Path(scratch) / "handoff"
+            write_handoff(cut_report, handoff_dir)
+            restored = read_handoff(handoff_dir)
+            self.assertEqual(cut_report, restored)
+
+            bad_meta_dir = pathlib.Path(scratch) / "bad_meta"
+            write_handoff(cut_report, bad_meta_dir)
+            (bad_meta_dir / "meta.json").write_text(
+                json.dumps({"coverage": "unknown", "budget_exhausted": "yes"}),
+                encoding="utf-8",
+            )
+            self.assertEqual("unavailable", read_handoff(bad_meta_dir).status)
+
+    def test_neutral_delivery_disposition_and_over_budget_comment_rendering(
+        self,
+    ) -> None:
+        """Generic handoff delivery disposition lives in agent_review_delivery and
+        render_comment preserves structured over-budget status distinction."""
+        from tools.agent_review_delivery import render_comment, resolve_delivery
+        from tools.agent_review_report import (
+            ExecutionBudget,
+            ExecutionResult,
+            ExecutionUsage,
+            evaluate_execution,
+        )
+
+        over_budget = evaluate_execution(
+            ExecutionResult(
+                provider_complete=True,
+                report_text="All clear.",
+                usage=ExecutionUsage(
+                    turns=42, cost_usd=0.614, provider_status="success"
+                ),
+            ),
+            ExecutionBudget(max_turns=40),
+        )
+        delivered, failed = resolve_delivery(False, over_budget)
+        self.assertFalse(failed)
+        self.assertEqual(over_budget, delivered)
+
+        body = render_comment(
+            delivered,
+            reviewer="Second agent",
+            poster="the pipeline",
+            provenance="Run: https://ci.example/runs/1 · Reviewed revision: `abc`",
+            secret_patterns=(),
+            failed=failed,
+        )
+        self.assertIn("### Second agent review incomplete", body)
+        self.assertIn("The reviewer declared a successful result", body)
+        self.assertIn("Coverage is unknown/unverified", body)
+        self.assertNotIn("The reviewer did not finish.", body)
+
+        complete = evaluate_execution(
+            ExecutionResult(
+                provider_complete=True,
+                report_text="Looks good.",
+                usage=ExecutionUsage(turns=5, provider_status="success"),
+            ),
+            ExecutionBudget(max_turns=40),
+        )
+        refused_complete, failed_complete = resolve_delivery(False, complete)
+        self.assertTrue(failed_complete)
+        self.assertEqual("unavailable", refused_complete.status)
+
+        missing_on_success, failed_missing = resolve_delivery(True, None)
+        self.assertFalse(failed_missing)
+        self.assertEqual("unavailable", missing_on_success.status)
+
+    def test_historical_over_budget_success_replay_end_to_end(self) -> None:
+        """Deterministic replayed-metric fixtures for #540's four historical
+        over-budget-success runs across three distinct revisions pass through
+        publish_report -> handoff -> post_report with exact revision, usage, budget,
+        unknown coverage, and single-post idempotency.
+
+        These are deterministic replayed-metric fixtures, distinct from fresh provider
+        runs (live API credentials and raw execution.json logs are unavailable here).
+        """
+        import importlib.util
+
+        repo_root = pathlib.Path(__file__).resolve().parents[1]
+
+        def _load(name: str, rel: str) -> Any:
+            spec = importlib.util.spec_from_file_location(name, repo_root / rel)
+            assert spec is not None and spec.loader is not None
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+
+        publish_report = _load(
+            "publish_report_replay", ".github/review-context/publish_report.py"
+        )
+        post_report = _load(
+            "post_report_replay", ".github/review-context/post_report.py"
+        )
+
+        historical_cases = (
+            ("47920080291", "a94b8346499691b82993eeb3fe3e8f82ace7a2bb", 45, 0.5561),
+            ("48119628294", "a94b8346499691b82993eeb3fe3e8f82ace7a2bb", 42, 0.6140),
+            ("48269039929", "1f3804a1f35203fe31a1e5805b28665636fcea68", 42, 0.6465),
+            ("48289523172", "50d3eecafa3a8fbccd4eb1f1e31ba13a62748005", 45, 0.6177),
+        )
+        for run_id, head_sha, num_turns, cost_usd in historical_cases:
+            with self.subTest(run_id=run_id, head_sha=head_sha):
+                posted_bodies: list[str] = []
+
+                def _record_post(
+                    _url: str,
+                    payload: dict[str, Any],
+                    _marker: str,
+                    _since: str,
+                    *,
+                    _sink: list[str] = posted_bodies,
+                    _run_id: str = run_id,
+                ) -> str:
+                    _sink.append(payload["body"])
+                    return f"https://github.com/o/r/issues/540#issuecomment-{_run_id}"
+
+                with tempfile.TemporaryDirectory() as scratch:
+                    root = pathlib.Path(scratch)
+                    execution = root / "execution.json"
+                    summary = root / "summary.md"
+                    handoff_dir = root / "claude-review-report"
+                    execution.write_text(
+                        json.dumps(
+                            [
+                                {
+                                    "type": "result",
+                                    "subtype": "success",
+                                    "is_error": False,
+                                    "num_turns": num_turns,
+                                    "total_cost_usd": cost_usd,
+                                    "result": f"Replay fixture findings for {head_sha[:8]}.",
+                                }
+                            ]
+                        ),
+                        encoding="utf-8",
+                    )
+                    env = {
+                        "RUNNER_TEMP": scratch,
+                        "CLAUDE_MAX_TURNS": "40",
+                        "REPOSITORY": "ktogias/gnostoa",
+                        "ITEM_NUMBER": "540",
+                        "HEAD_SHA": head_sha,
+                        "REVIEW_OUTCOME": "failure",
+                        "RUN_URL": f"https://github.com/ktogias/gnostoa/actions/runs/{run_id}",
+                        "RUN_ATTEMPT": "1",
+                        "DELIVERY_SINCE": "2026-12-09T00:00:00Z",
+                        "REPORT_ARTIFACT": run_id,
+                        "DOWNLOAD_OUTCOME": "success",
+                    }
+                    with mock.patch.dict(os.environ, env):
+                        self.assertEqual(
+                            0,
+                            publish_report.main(
+                                [
+                                    "publish_report.py",
+                                    str(execution),
+                                    str(summary),
+                                    str(handoff_dir),
+                                ]
+                            ),
+                        )
+                        orig_post = post_report.post_comment
+                        post_report.post_comment = _record_post
+                        try:
+                            self.assertEqual(
+                                0,
+                                post_report.main(["post_report.py", str(handoff_dir)]),
+                            )
+                        finally:
+                            post_report.post_comment = orig_post
+
+                    summary_text = summary.read_text(encoding="utf-8")
+                    meta = json.loads((handoff_dir / "meta.json").read_text("utf-8"))
+                self.assertIn("## Review incomplete", summary_text)
+                self.assertIn("The reviewer declared a successful result", summary_text)
+                self.assertEqual("unknown", meta["coverage"])
+                self.assertTrue(meta["budget_exhausted"])
+                self.assertTrue(meta["provider_complete"])
+                self.assertEqual(1, len(posted_bodies))
+                body = posted_bodies[0]
+                self.assertIn("### Claude review incomplete", body)
+                self.assertIn(f"Reviewed revision: `{head_sha}`", body)
+                self.assertIn("The reviewer declared a successful result", body)
+                self.assertIn(f"turns={num_turns}/40", body)
+                self.assertIn(f"cost_usd={cost_usd:.4f}", body)
+                self.assertIn("Coverage: unknown/unverified", body)
 
 
 if __name__ == "__main__":
