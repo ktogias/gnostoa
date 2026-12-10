@@ -38,7 +38,7 @@
   }
  },
  "gate": {
-  "data_files_scanned": 245,
+  "data_files_scanned": 260,
   "files": 6,
   "hits": 0,
   "result": "PASS",

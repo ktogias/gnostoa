@@ -12,9 +12,9 @@
    "sha256": "708c3367ada94c6124f5afbf52b04fbeb2bba491fa32a333e86cab155bb7fd0a"
   },
   "telemetry/v1/2026/11/29/decisions.jsonl": {
-   "bytes": 2912776,
-   "records": 5397,
-   "sha256": "4f182f131ef00e64c37b77256c4c65e9da0fa020035353bce6f447925ffbfa6d"
+   "bytes": 2920040,
+   "records": 5414,
+   "sha256": "62690d777156a5c8bff4042cb3a4a36f4a0e589dc89db348f8fc492c3839965a"
   },
   "telemetry/v1/2026/11/29/deliveries.jsonl": {
    "bytes": 202081,
@@ -29,7 +29,7 @@
   "telemetry/v1/2026/11/29/evaluations.jsonl": {
    "bytes": 28855,
    "records": 33,
-   "sha256": "29628bbf498b851044bd046a9907655706034d8e2bf82ba7b32a46b0a0d3f92a"
+   "sha256": "3b4aa106fcf590bd7f4c511d416a1fa8b7080ce11c8a3c092d9f05872a58e47e"
   },
   "telemetry/v1/2026/11/29/flow.jsonl": {
    "bytes": 45730,
@@ -42,9 +42,9 @@
    "sha256": "71e53b66e6bf8aae1bca5373dda5f85a233e0a5972a8d2a4330536b224f4c8d1"
   },
   "telemetry/v1/2026/11/29/snapshots.jsonl": {
-   "bytes": 245611,
-   "records": 207,
-   "sha256": "9efed924994e3e7682f9ec81c622ad38591f75153dc4d5926509acffc10366fb"
+   "bytes": 246665,
+   "records": 208,
+   "sha256": "eb8828b139e721e706d8ab4113561513dc3c735a3e883eb4a2515df4ba789abd"
   },
   "telemetry/v1/2026/11/29/tool_events.jsonl": {
    "bytes": 204716,
@@ -58,7 +58,7 @@
   }
  },
  "gate": {
-  "data_files_scanned": 245,
+  "data_files_scanned": 260,
   "files": 10,
   "hits": 0,
   "result": "PASS",
@@ -67,13 +67,13 @@
  },
  "records": {
   "config_changes": 122,
-  "decisions": 5397,
+  "decisions": 5414,
   "deliveries": 175,
   "delivery": 3361,
   "evaluations": 33,
   "flow": 56,
   "quota_readings": 3800,
-  "snapshots": 207,
+  "snapshots": 208,
   "tool_events": 188,
   "turns": 658
  },
@@ -155,7 +155,7 @@
    "snapshots": {
     "LIMITS": 8,
     "POLICY": 1,
-    "QUOTA": 193,
+    "QUOTA": 194,
     "ROLE_CONFIG": 4,
     "RUNTIME": 1
    },
@@ -225,5 +225,5 @@
   }
  },
  "schema_version": 1,
- "total_records": 13997
+ "total_records": 14015
 }

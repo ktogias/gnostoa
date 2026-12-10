@@ -1,0 +1,202 @@
+{
+ "collector_sha256": "6a71dee0db5a2ad751b9bd9bb11c9bae21e22d2a5acde91fcef65e1f610babb9",
+ "collector_version": "s689-1",
+ "data_through": "2026-12-10T00:19:59.000Z",
+ "day": "2026-12-10",
+ "dropped": {},
+ "dropped_ids": {},
+ "files": {
+  "telemetry/v1/2026/12/10/config_changes.jsonl": {
+   "bytes": 1377,
+   "records": 2,
+   "sha256": "a9ef82d54a71edacd03cb68e107536ef317abd9c616916cccd92e5da824e3079"
+  },
+  "telemetry/v1/2026/12/10/decisions.jsonl": {
+   "bytes": 173966,
+   "records": 316,
+   "sha256": "0b9aadab7f65b88131d6e7f81b8393a36bc7d60f7274c66c39fd843feb6b2d90"
+  },
+  "telemetry/v1/2026/12/10/deliveries.jsonl": {
+   "bytes": 7236,
+   "records": 8,
+   "sha256": "baee17c7e19d1be0c14d8f06bd499ae1b07b459c7e6328ba954c4171e32d3939"
+  },
+  "telemetry/v1/2026/12/10/delivery.jsonl": {
+   "bytes": 40327,
+   "records": 50,
+   "sha256": "335c6af7344406e0bfcfb962318039c10bc3da66c1d20f6f0ecc2c01d9816ad6"
+  },
+  "telemetry/v1/2026/12/10/evaluations.jsonl": {
+   "bytes": 45612,
+   "records": 63,
+   "sha256": "0088297a38f4f3303bd09c164143b770145a0f5118767a7f31ca978943a01128"
+  },
+  "telemetry/v1/2026/12/10/quota_readings.jsonl": {
+   "bytes": 16567,
+   "records": 20,
+   "sha256": "b361bb0570e5fc04e1929f4e902bf3d3e5ec0c64694bfaf6ed66ab0aca7c3657"
+  },
+  "telemetry/v1/2026/12/10/snapshots.jsonl": {
+   "bytes": 18878,
+   "records": 9,
+   "sha256": "0cd48e6a0837d8505857dba2f4906737040b417a0baa22d613706f47ff23794b"
+  },
+  "telemetry/v1/2026/12/10/tool_events.jsonl": {
+   "bytes": 3610,
+   "records": 3,
+   "sha256": "561cc0eecb2cb2162f0a424b5ac1bdda21358c9201b3d648c5f85e067f2c5b64"
+  },
+  "telemetry/v1/2026/12/10/turns.jsonl": {
+   "bytes": 12915,
+   "records": 11,
+   "sha256": "62e305a3ba227fd913c2c9f3e62dfa78f6edb59b4c19182c86bdd90290ac5950"
+  }
+ },
+ "gate": {
+  "data_files_scanned": 260,
+  "files": 9,
+  "hits": 0,
+  "result": "PASS",
+  "scan_body_sha256": "a635c8a7d4dfe578c180e570997b15857176fa7c9caf1731741df313bc4490da",
+  "scanner_sha256": "00cdd2ed53d0465b6f607fd2736f5a7c608a470a33bedef7471816fb40271f85"
+ },
+ "records": {
+  "config_changes": 2,
+  "decisions": 316,
+  "deliveries": 8,
+  "delivery": 50,
+  "evaluations": 63,
+  "quota_readings": 20,
+  "snapshots": 9,
+  "tool_events": 3,
+  "turns": 11
+ },
+ "report_sha256": "36880b0a5593fb6bdea1740fca15441e6e04114f140211c830f0a6beba862d0d",
+ "rollup": {
+  "kinds": {
+   "config_changes": {
+    "INSTALL": 1,
+    "LEDGER_ROW": 1
+   },
+   "decisions": {
+    "ADJUDICATION_EVENT": 26,
+    "ADJUDICATION_TURN": 2,
+    "AGY_SLOT": 6,
+    "BLOCKER": 8,
+    "CONTINUATION": 1,
+    "CONVERGENCE_ROUTED": 9,
+    "CUSTODY": 1,
+    "DEPTH_TIER": 2,
+    "IMPLEMENTER_GATE": 3,
+    "INGRESS_HELD": 84,
+    "INGRESS_RELEASED": 83,
+    "LANE_ROTATION": 1,
+    "LIVENESS_ROUTED": 1,
+    "OBLIGATION": 2,
+    "OBLIGATION_STALE": 6,
+    "PROFILE_FAILOVER": 2,
+    "PR_INVENTORY_REFRESH": 14,
+    "ROUTER_DISPATCH": 3,
+    "ROUTER_JOB": 4,
+    "ROUTING": 11,
+    "SIGNAL": 44,
+    "STALL": 3
+   },
+   "deliveries": {
+    "IMPLEMENTER_TURN": 3,
+    "PEER_RESULT": 3
+   },
+   "delivery": {
+    "DELIVERY_COMMENT": 1,
+    "DELIVERY_FINDING": 1,
+    "DELIVERY_ITEM": 2,
+    "DELIVERY_REGISTER": 15,
+    "DELIVERY_ROUTE": 31
+   },
+   "evaluations": {
+    "BUDGET_MODEL": 1,
+    "CONVERGENCE_SLOTS": 1,
+    "FINDING_BAND": 8,
+    "ITEM_BUDGET": 11,
+    "MEASURE_ROW": 5,
+    "QUOTA_WEIGHT": 22,
+    "REVIEW_WINDOW": 1,
+    "ROLE_SCORECARD": 3
+   },
+   "flow": {},
+   "quota_readings": {
+    "QUOTA_READING": 20
+   },
+   "snapshots": {
+    "LIMITS": 1,
+    "POLICY": 1,
+    "QUOTA": 2,
+    "ROLE_CONFIG": 4,
+    "RUNTIME": 1
+   },
+   "tool_events": {
+    "GOVERNOR": 1,
+    "TURN_TOOLS": 2
+   },
+   "turns": {
+    "TURN": 11
+   }
+  },
+  "roles": {
+   "implementer": {
+    "denials": 0,
+    "failed": 0,
+    "failed_tokens": 0,
+    "launched": 1,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 1,
+    "tokens": 44936,
+    "tokens_per_useful": 44936,
+    "turns": 1,
+    "useful": 1
+   },
+   "pao": {
+    "denials": 0,
+    "failed": 7,
+    "failed_tokens": 0,
+    "launched": 1,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 1,
+    "tokens": 97736,
+    "tokens_per_useful": null,
+    "turns": 8,
+    "useful": 0
+   },
+   "router": {
+    "denials": 0,
+    "failed": 1,
+    "failed_tokens": 0,
+    "launched": 0,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 0,
+    "tokens": 0,
+    "tokens_per_useful": null,
+    "turns": 1,
+    "useful": 0
+   },
+   "sas": {
+    "denials": 0,
+    "failed": 1,
+    "failed_tokens": 0,
+    "launched": 1,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 1,
+    "tokens": 133611,
+    "tokens_per_useful": null,
+    "turns": 2,
+    "useful": 0
+   }
+  }
+ },
+ "schema_version": 1,
+ "total_records": 482
+}
