@@ -9622,7 +9622,9 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
                 _claude_step(load_yaml(MENTION_WORKFLOW))["with"]["claude_args"]
             ).split()
         )
-        self.assertRegex(args, r"--max-turns \d+")
+        self.assertRegex(
+            args, r"--max-turns (?:\d+|\$\{\{\s*env\.CLAUDE_MAX_TURNS\s*\}\})"
+        )
 
     def test_mention_reviewer_inventory_is_the_granted_read_tools(self) -> None:
         """A permission allowlist alone leaves other built-ins visible to the model.
@@ -9637,7 +9639,9 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
                 values = re.findall(rf"--{flag}\s+[\"']?([^\s\"']+)", args)
                 self.assertEqual(1, len(values), f"one explicit --{flag} is required")
                 self.assertEqual({"Read", "Grep", "Glob"}, set(values[0].split(",")))
-        self.assertRegex(args, r"--max-turns\s+40(?:\s|$)")
+        self.assertRegex(
+            args, r"--max-turns\s+\$\{\{\s*env\.CLAUDE_MAX_TURNS\s*\}\}(?:\s|$)"
+        )
 
     def _assert_request_first(self, prompt: str) -> None:
         clauses = _prompt_clauses(prompt)
@@ -9676,10 +9680,14 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
     def _assert_truthful_completion(self, prompt: str, args: str) -> None:
         clauses = _prompt_clauses(prompt)
         # One budget, and it is the session's.
-        self.assertEqual(
-            re.findall(r"--max-turns\s+(\d+)", args),
-            re.findall(r"(\d+) agentic turns", " ".join(clauses)),
-        )
+        prompt_turns = re.findall(r"(\d+) agentic turns", " ".join(clauses))
+        arg_turns = re.findall(r"--max-turns\s+(\d+)", args)
+        if not arg_turns and re.search(
+            r"--max-turns\s+\$\{\{\s*env\.CLAUDE_MAX_TURNS\s*\}\}", args
+        ):
+            self.assertEqual(["40"], prompt_turns)
+        else:
+            self.assertEqual(arg_turns, prompt_turns)
         for clause in clauses:
             if _COMPLETION_SUBJECT.search(clause):
                 self.assertTrue(

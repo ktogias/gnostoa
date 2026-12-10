@@ -37,22 +37,44 @@ _NO_EXECUTION = (
 )
 
 
-def render(execution_file: pathlib.Path) -> str:
+def _configured_turns_from_env() -> int | None:
+    raw = os.environ.get("CLAUDE_MAX_TURNS", "").strip()
+    return int(raw) if raw else None
+
+
+def render(execution_file: pathlib.Path, *, configured_turns: int | None = None) -> str:
     """Return the publishable summary for ``execution_file``."""
+    turns = (
+        _configured_turns_from_env() if configured_turns is None else configured_turns
+    )
     return render_summary(
-        claude.read_report(execution_file), reviewer=claude.REVIEWER_NAME
+        claude.read_report(execution_file, configured_turns=turns),
+        reviewer=claude.REVIEWER_NAME,
     )
 
 
-def handoff(execution_file: pathlib.Path) -> tuple[str, str, bool]:
+def handoff(
+    execution_file: pathlib.Path, *, configured_turns: int | None = None
+) -> tuple[str, str, bool]:
     """Return the status, text and cut the posting job will receive."""
-    bounded = for_handoff(claude.read_report(execution_file))
+    turns = (
+        _configured_turns_from_env() if configured_turns is None else configured_turns
+    )
+    bounded = for_handoff(claude.read_report(execution_file, configured_turns=turns))
     return bounded.status, bounded.text, bounded.cut
 
 
-def write_handoff(execution_file: pathlib.Path, directory: pathlib.Path) -> None:
+def write_handoff(
+    execution_file: pathlib.Path,
+    directory: pathlib.Path,
+    *,
+    configured_turns: int | None = None,
+) -> None:
     """Hand the report in ``execution_file`` over through ``directory``."""
-    write_report(claude.read_report(execution_file), directory)
+    turns = (
+        _configured_turns_from_env() if configured_turns is None else configured_turns
+    )
+    write_report(claude.read_report(execution_file, configured_turns=turns), directory)
 
 
 def main(argv: list[str]) -> int:

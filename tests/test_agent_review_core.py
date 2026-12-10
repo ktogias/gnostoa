@@ -1760,7 +1760,7 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            produced = claude.read_report(execution)
+            produced = claude.read_report(execution, configured_turns=40)
         self.assertEqual("complete", produced.status)
         self.assertIn("Looks fine.", produced.text)
         self.assertIn("turns=3/40", produced.text)
@@ -1802,7 +1802,7 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            produced = claude.read_report(execution)
+            produced = claude.read_report(execution, configured_turns=40)
         self.assertEqual("incomplete", produced.status)
         self.assertIn("turns=40/40", produced.text)
         self.assertIn("subtype=error_max_turns", produced.text)
@@ -1838,7 +1838,7 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            produced = claude.read_report(execution)
+            produced = claude.read_report(execution, configured_turns=40)
         self.assertEqual("incomplete", produced.status)
         self.assertIn("Partial finding: X.", produced.text)
         self.assertIn("turns=40/40", produced.text)
@@ -2034,22 +2034,59 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertNotIn("Missing coverage:", produced.text)
 
     def test_configured_turns_default_matches_claude_workflow_max_turns(self) -> None:
-        """read_report's default configured_turns stays aligned with --max-turns in
-        .github/workflows/claude.yml."""
+        """read_report does not hardcode a turn budget; the workflow's CLAUDE_MAX_TURNS
+        is the single authoritative budget passed through publish_report."""
+        import importlib.util
         import inspect
+        import os
 
         from tools import agent_review_claude_code as claude
 
-        workflow = (
-            pathlib.Path(__file__).resolve().parents[1] / ".github/workflows/claude.yml"
-        ).read_text(encoding="utf-8")
-        match = re.search(r"--max-turns\s+(\d+)", workflow)
-        self.assertIsNotNone(match)
-        assert match is not None
         default = (
             inspect.signature(claude.read_report).parameters["configured_turns"].default
         )
-        self.assertEqual(int(match.group(1)), default)
+        self.assertIsNone(default)
+
+        repo_root = pathlib.Path(__file__).resolve().parents[1]
+        workflow = (repo_root / ".github/workflows/claude.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(workflow, r'CLAUDE_MAX_TURNS:\s*"40"')
+        self.assertIn("--max-turns ${{ env.CLAUDE_MAX_TURNS }}", workflow)
+
+        spec = importlib.util.spec_from_file_location(
+            "publish_report", repo_root / ".github/review-context/publish_report.py"
+        )
+        assert spec is not None and spec.loader is not None
+        publish_report = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(publish_report)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            execution = pathlib.Path(tmp) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "result",
+                            "subtype": "success",
+                            "num_turns": 15,
+                            "result": "All clear.",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            previous = os.environ.get("CLAUDE_MAX_TURNS")
+            os.environ["CLAUDE_MAX_TURNS"] = "12"
+            try:
+                status, text, _cut = publish_report.handoff(execution)
+            finally:
+                if previous is None:
+                    os.environ.pop("CLAUDE_MAX_TURNS", None)
+                else:
+                    os.environ["CLAUDE_MAX_TURNS"] = previous
+        self.assertEqual("incomplete", status)
+        self.assertIn("turns=15/12", text)
 
     def test_error_max_turns_with_diagnostic_and_assistant_finding_preserves_both(
         self,
@@ -2124,13 +2161,20 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
             ExecutionResult(
                 provider_complete=True,
                 report_text="All clear.",
+                partial_text="Partial finding.",
+                diagnostic="Maximum turns exceeded.",
+                budget_exhausted=True,
                 usage=ExecutionUsage(turns=11, provider_status="success"),
             ),
             budget,
         )
         self.assertEqual("incomplete", over_budget.status)
         self.assertEqual("unknown", over_budget.coverage)
+        self.assertEqual(budget, over_budget.budget)
+        self.assertEqual(11, over_budget.usage.turns if over_budget.usage else None)
         self.assertIn("turns=11/10", over_budget.text)
+        self.assertIn("Partial finding.", over_budget.text)
+        self.assertIn("Maximum turns exceeded.", over_budget.text)
         self.assertIn("Coverage: unknown/unverified", over_budget.text)
 
     def test_budget_exhausted_without_max_turns_is_incomplete(self) -> None:

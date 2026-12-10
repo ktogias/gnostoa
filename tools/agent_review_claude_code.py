@@ -202,7 +202,7 @@ def _build_report(turns: list[object], *, configured_turns: int | None) -> Agent
 
 
 def read_report(
-    execution_file: pathlib.Path, *, configured_turns: int | None = 40
+    execution_file: pathlib.Path, *, configured_turns: int | None = None
 ) -> AgentReport:
     """Return the report the execution file holds, or an unavailable one saying why."""
     try:
