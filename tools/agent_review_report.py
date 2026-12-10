@@ -119,38 +119,20 @@ def format_usage(
     return "Execution usage: " + ", ".join(parts) + "."
 
 
-def evaluate_execution(
-    result: ExecutionResult, budget: ExecutionBudget | None = None
+def _exceeded_budget(result: ExecutionResult, budget: ExecutionBudget | None) -> bool:
+    if budget is None or budget.max_turns is None:
+        return False
+    if result.usage is None or result.usage.turns is None:
+        return False
+    return result.usage.turns > budget.max_turns
+
+
+def _incomplete_report(
+    result: ExecutionResult,
+    budget: ExecutionBudget | None,
+    budget_exhausted: bool,
+    usage_line: str,
 ) -> AgentReport:
-    """Apply provider-neutral execution policy to a normalized ``ExecutionResult``."""
-    exceeded_budget = (
-        budget is not None
-        and budget.max_turns is not None
-        and result.usage is not None
-        and result.usage.turns is not None
-        and result.usage.turns > budget.max_turns
-    )
-    budget_exhausted = result.budget_exhausted or exceeded_budget
-    complete = result.provider_complete and not budget_exhausted
-    usage_line = format_usage(result.usage, budget)
-
-    if complete:
-        if not result.report_text.strip():
-            return unavailable("The reviewer produced no final text.")
-        body = (
-            f"{usage_line}\n\n{result.report_text}"
-            if usage_line
-            else result.report_text
-        )
-        return AgentReport(
-            "complete",
-            body,
-            False,
-            usage=result.usage,
-            budget=budget,
-            coverage="unknown",
-        )
-
     sections: list[str] = []
     if usage_line:
         sections.append(usage_line)
@@ -183,6 +165,30 @@ def evaluate_execution(
     return AgentReport(
         "incomplete",
         "\n\n".join(sections),
+        False,
+        usage=result.usage,
+        budget=budget,
+        coverage="unknown",
+    )
+
+
+def evaluate_execution(
+    result: ExecutionResult, budget: ExecutionBudget | None = None
+) -> AgentReport:
+    """Apply provider-neutral execution policy to a normalized ``ExecutionResult``."""
+    budget_exhausted = result.budget_exhausted or _exceeded_budget(result, budget)
+    complete = result.provider_complete and not budget_exhausted
+    usage_line = format_usage(result.usage, budget)
+
+    if not complete:
+        return _incomplete_report(result, budget, budget_exhausted, usage_line)
+
+    if not result.report_text.strip():
+        return unavailable("The reviewer produced no final text.")
+    body = f"{usage_line}\n\n{result.report_text}" if usage_line else result.report_text
+    return AgentReport(
+        "complete",
+        body,
         False,
         usage=result.usage,
         budget=budget,
@@ -293,6 +299,66 @@ def _read_bounded(name: str, directory: int) -> str | None:
         return None
 
 
+def _read_handoff_files(
+    directory: pathlib.Path,
+) -> tuple[str | None, str | None, str | None] | None:
+    try:
+        descriptor = os.open(
+            directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | os.O_NOFOLLOW
+        )
+    except OSError:
+        return None
+    try:
+        return (
+            _read_bounded("status", descriptor),
+            _read_bounded("report.txt", descriptor),
+            _read_bounded("meta.json", descriptor),
+        )
+    except OSError:
+        # Present but unreadable is still no report: the poster must say so rather
+        # than fail before posting anything (a review finding on #353).
+        return None
+    finally:
+        os.close(descriptor)
+
+
+def _parse_handoff_meta(
+    meta_raw: str | None,
+) -> tuple[str, ExecutionUsage | None, ExecutionBudget | None] | None:
+    if meta_raw is None:
+        return "unknown", None, None
+    try:
+        meta = json.loads(meta_raw)
+    except ValueError:
+        return None
+    if not isinstance(meta, dict):
+        return None
+    raw_coverage = meta.get("coverage", "unknown")
+    if not isinstance(raw_coverage, str):
+        return None
+    raw_usage = meta.get("usage")
+    if raw_usage is not None and not isinstance(raw_usage, dict):
+        return None
+    usage = (
+        None
+        if raw_usage is None
+        else ExecutionUsage(
+            turns=raw_usage.get("turns"),
+            cost_usd=raw_usage.get("cost_usd"),
+            provider_status=raw_usage.get("provider_status"),
+        )
+    )
+    raw_budget = meta.get("budget")
+    if raw_budget is not None and not isinstance(raw_budget, dict):
+        return None
+    budget = (
+        None
+        if raw_budget is None
+        else ExecutionBudget(max_turns=raw_budget.get("max_turns"))
+    )
+    return raw_coverage, usage, budget
+
+
 def read_handoff(directory: pathlib.Path) -> AgentReport:
     """Return the handed-over report, or an unavailable one for anything odd.
 
@@ -300,22 +366,10 @@ def read_handoff(directory: pathlib.Path) -> AgentReport:
     handed anything over, so it is a report that says so rather than an error.
     """
     missing = unavailable("The review finished, but its report is unavailable.")
-    try:
-        descriptor = os.open(
-            directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | os.O_NOFOLLOW
-        )
-    except OSError:
+    files = _read_handoff_files(directory)
+    if files is None:
         return missing
-    try:
-        status = _read_bounded("status", descriptor)
-        text = _read_bounded("report.txt", descriptor)
-        meta_raw = _read_bounded("meta.json", descriptor)
-    except OSError:
-        # Present but unreadable is still no report: the poster must say so rather
-        # than fail before posting anything (a review finding on #353).
-        return missing
-    finally:
-        os.close(descriptor)
+    status, text, meta_raw = files
     # The status record: its first line, then `truncated` when the writer cut the
     # report. Anything else is not a record this module writes.
     lines = [] if status is None else status.split("\n")
@@ -324,38 +378,13 @@ def read_handoff(directory: pathlib.Path) -> AgentReport:
         or not lines
         or lines[0] not in STATUSES
         or [line for line in lines[1:] if line] not in ([], ["truncated"])
+        or lines[0] == "unavailable"
     ):
         return missing
-    if lines[0] == "unavailable":
+    parsed_meta = _parse_handoff_meta(meta_raw)
+    if parsed_meta is None:
         return missing
-    usage: ExecutionUsage | None = None
-    budget: ExecutionBudget | None = None
-    coverage = "unknown"
-    if meta_raw is not None:
-        try:
-            meta = json.loads(meta_raw)
-        except ValueError:
-            return missing
-        if not isinstance(meta, dict):
-            return missing
-        raw_coverage = meta.get("coverage", "unknown")
-        if not isinstance(raw_coverage, str):
-            return missing
-        coverage = raw_coverage
-        raw_usage = meta.get("usage")
-        if raw_usage is not None:
-            if not isinstance(raw_usage, dict):
-                return missing
-            usage = ExecutionUsage(
-                turns=raw_usage.get("turns"),
-                cost_usd=raw_usage.get("cost_usd"),
-                provider_status=raw_usage.get("provider_status"),
-            )
-        raw_budget = meta.get("budget")
-        if raw_budget is not None:
-            if not isinstance(raw_budget, dict):
-                return missing
-            budget = ExecutionBudget(max_turns=raw_budget.get("max_turns"))
+    coverage, usage, budget = parsed_meta
     return AgentReport(
         lines[0],
         text,
