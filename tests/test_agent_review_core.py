@@ -2038,7 +2038,6 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         is the single authoritative budget passed through publish_report."""
         import importlib.util
         import inspect
-        import os
 
         from tools import agent_review_claude_code as claude
 
@@ -2057,7 +2056,8 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location(
             "publish_report", repo_root / ".github/review-context/publish_report.py"
         )
-        assert spec is not None and spec.loader is not None
+        if spec is None or spec.loader is None:
+            self.fail("Failed to load module spec for publish_report")
         publish_report = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(publish_report)
 
@@ -2407,7 +2407,8 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
 
         def _load(name: str, rel: str) -> Any:
             spec = importlib.util.spec_from_file_location(name, repo_root / rel)
-            assert spec is not None and spec.loader is not None
+            if spec is None or spec.loader is None:
+                self.fail(f"Failed to load module spec for {rel}")
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             return mod
@@ -2445,21 +2446,23 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
                 0.6177,
             ),
         )
+
+        def _make_record_post(sink: list[str], target_run_id: str) -> Any:
+            def _record(
+                _url: str,
+                payload: dict[str, Any],
+                _marker: str,
+                _since: str,
+            ) -> str:
+                sink.append(payload["body"])
+                return f"https://github.com/o/r/issues/540#issuecomment-{target_run_id}"
+
+            return _record
+
         for run_id, head_sha, num_turns, cost_usd in historical_cases:
             with self.subTest(run_id=run_id, head_sha=head_sha):
                 posted_bodies: list[str] = []
-
-                def _record_post(
-                    _url: str,
-                    payload: dict[str, Any],
-                    _marker: str,
-                    _since: str,
-                    *,
-                    _sink: list[str] = posted_bodies,
-                    _run_id: str = run_id,
-                ) -> str:
-                    _sink.append(payload["body"])
-                    return f"https://github.com/o/r/issues/540#issuecomment-{_run_id}"
+                _record_post = _make_record_post(posted_bodies, run_id)
 
                 with tempfile.TemporaryDirectory() as scratch:
                     root = pathlib.Path(scratch)
