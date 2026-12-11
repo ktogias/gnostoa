@@ -1879,34 +1879,33 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as scratch:
             execution = pathlib.Path(scratch) / "execution.json"
-            execution.write_text(
-                json.dumps(
-                    [
-                        {
-                            "type": "assistant",
-                            "message": {
-                                "content": [
-                                    {"type": "text", "text": "Partial review findings."}
-                                ]
-                            },
-                        },
-                        {
-                            "type": "result",
-                            "subtype": "error_during_execution",
-                            "is_error": True,
-                            "num_turns": 2,
-                            "result": "",
-                        },
-                    ]
-                ),
-                encoding="utf-8",
-            )
+            turns_payload = [
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {"type": "text", "text": "Partial review findings."}
+                        ]
+                    },
+                },
+                {
+                    "type": "result",
+                    "subtype": "error_during_execution",
+                    "is_error": True,
+                    "num_turns": 2,
+                    "result": "",
+                },
+            ]
+            execution.write_text(json.dumps(turns_payload), encoding="utf-8")
             produced = claude.read_report(execution, configured_turns=40)
+        self.assertFalse(claude.extract_execution(turns_payload).budget_exhausted)
         self.assertEqual("incomplete", produced.status)
         self.assertIn("Partial review findings.", produced.text)
         self.assertIn("turns=2/40", produced.text)
         self.assertNotIn("configured budget", produced.text)
         self.assertNotIn("Missing coverage:", produced.text)
+        self.assertNotIn("Coverage: unknown/unverified", produced.text)
+        self.assertNotIn("execution budget exceeded", produced.text)
 
     def test_success_exceeding_configured_turns_is_incomplete(self) -> None:
         """A result declaring success with num_turns > configured_turns is classified
@@ -2032,6 +2031,8 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertEqual("incomplete", produced.status)
         self.assertNotIn("turns=40/40", produced.text)
         self.assertNotIn("Missing coverage:", produced.text)
+        self.assertNotIn("Coverage: unknown/unverified", produced.text)
+        self.assertNotIn("execution budget exceeded", produced.text)
 
     def test_configured_turns_default_matches_claude_workflow_max_turns(self) -> None:
         """read_report does not hardcode a turn budget; the workflow's CLAUDE_MAX_TURNS
@@ -2534,6 +2535,93 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
                 self.assertIn(f"turns={num_turns}/40", body)
                 self.assertIn(f"cost_usd={cost_usd:.4f}", body)
                 self.assertIn("Coverage: unknown/unverified", body)
+
+    def test_assistant_findings_preserved_when_later_turn_has_narration(self) -> None:
+        """Earlier assistant findings are preserved when a later turn contains only
+        narration."""
+        from tools import agent_review_claude_code as claude
+
+        turns = [
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [{"type": "text", "text": "Findings: bug in foo.py"}]
+                },
+            },
+            {
+                "type": "assistant",
+                "message": {"content": [{"type": "text", "text": "Done reviewing."}]},
+            },
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 2,
+                "result": "",
+            },
+        ]
+        report, complete = claude.final_report(turns)
+        self.assertTrue(complete)
+        self.assertIn("Findings: bug in foo.py", report)
+        self.assertIn("Done reviewing.", report)
+
+    def test_read_report_uses_explicit_configured_turns_over_default(self) -> None:
+        """read_report applies the explicit configured_turns budget rather than a
+        hardcoded default."""
+        from tools import agent_review_claude_code as claude
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "result",
+                            "subtype": "success",
+                            "is_error": False,
+                            "num_turns": 6,
+                            "result": "Reviewed.",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution, configured_turns=5)
+        self.assertEqual("incomplete", produced.status)
+        self.assertIn("turns=6/5", produced.text)
+
+    def test_build_report_incomplete_vs_unavailable_handoff(self) -> None:
+        """_build_report distinguishes incomplete runs with partial output from
+        unavailable runs with no output."""
+        from tools import agent_review_claude_code as claude
+
+        incomplete = claude._build_report(
+            [
+                {
+                    "type": "assistant",
+                    "message": {"content": [{"type": "text", "text": "Partial."}]},
+                }
+            ],
+            configured_turns=40,
+        )
+        self.assertEqual("incomplete", incomplete.status)
+        unavailable = claude._build_report([], configured_turns=40)
+        self.assertEqual("unavailable", unavailable.status)
+
+    def test_post_report_resolve_report_delegates_to_delivery(self) -> None:
+        """_resolve_report delegates disposition to delivery.resolve_delivery."""
+        import importlib.util
+
+        repo_root = pathlib.Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location(
+            "post_report", repo_root / ".github/review-context/post_report.py"
+        )
+        assert spec is not None and spec.loader is not None
+        post_report = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(post_report)
+        report, failed = post_report._resolve_report("failure", None)
+        self.assertTrue(failed)
+        self.assertEqual("unavailable", report.status)
 
 
 if __name__ == "__main__":
