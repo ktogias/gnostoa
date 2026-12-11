@@ -1,0 +1,117 @@
+{
+ "collector_sha256": "6a71dee0db5a2ad751b9bd9bb11c9bae21e22d2a5acde91fcef65e1f610babb9",
+ "collector_version": "s689-1",
+ "data_through": "2026-12-11T00:19:29.000Z",
+ "day": "2026-12-11",
+ "dropped": {},
+ "dropped_ids": {},
+ "files": {
+  "telemetry/v1/2026/12/11/config_changes.jsonl": {
+   "bytes": 461,
+   "records": 1,
+   "sha256": "56a3cb0ce353c243b835b5d3641808f79475fc258bbe27749eac447aac45a702"
+  },
+  "telemetry/v1/2026/12/11/decisions.jsonl": {
+   "bytes": 40746,
+   "records": 81,
+   "sha256": "a0dc1853cf5eb6e823093d27d440ca70aff6468909d70ea340bd7a78e44b9fc1"
+  },
+  "telemetry/v1/2026/12/11/delivery.jsonl": {
+   "bytes": 36666,
+   "records": 47,
+   "sha256": "d9033e87638d62d3c1218bf52bcc7586b596882d1eeb8d71a446e0c854080053"
+  },
+  "telemetry/v1/2026/12/11/evaluations.jsonl": {
+   "bytes": 27731,
+   "records": 36,
+   "sha256": "febcb5628fe3183310bd38e39d6616ec1520ed381bff68b5a7d54900a82a7c91"
+  },
+  "telemetry/v1/2026/12/11/snapshots.jsonl": {
+   "bytes": 16928,
+   "records": 7,
+   "sha256": "cade801506846e40a1f4afdf41eafe79488c250445ed26d28daca4f995c2ad48"
+  },
+  "telemetry/v1/2026/12/11/turns.jsonl": {
+   "bytes": 1004,
+   "records": 1,
+   "sha256": "5c58216f3c095fc05739fcaf543af01a29f13cde38621b1038dcbe9f529bb34e"
+  }
+ },
+ "gate": {
+  "data_files_scanned": 267,
+  "files": 6,
+  "hits": 0,
+  "result": "PASS",
+  "scan_body_sha256": "a635c8a7d4dfe578c180e570997b15857176fa7c9caf1731741df313bc4490da",
+  "scanner_sha256": "00cdd2ed53d0465b6f607fd2736f5a7c608a470a33bedef7471816fb40271f85"
+ },
+ "records": {
+  "config_changes": 1,
+  "decisions": 81,
+  "delivery": 47,
+  "evaluations": 36,
+  "snapshots": 7,
+  "turns": 1
+ },
+ "report_sha256": "36880b0a5593fb6bdea1740fca15441e6e04114f140211c830f0a6beba862d0d",
+ "rollup": {
+  "kinds": {
+   "config_changes": {
+    "LEDGER_ROW": 1
+   },
+   "decisions": {
+    "CONVERGENCE_ROUTED": 12,
+    "PROFILE_FAILOVER": 2,
+    "PR_INVENTORY_REFRESH": 13,
+    "ROUTER_JOB": 2,
+    "ROUTING": 1,
+    "SAFEGUARD": 1,
+    "SIGNAL": 50
+   },
+   "deliveries": {},
+   "delivery": {
+    "DELIVERY_COMMENT": 1,
+    "DELIVERY_FINDING": 2,
+    "DELIVERY_ITEM": 2,
+    "DELIVERY_REGISTER": 13,
+    "DELIVERY_ROUTE": 29
+   },
+   "evaluations": {
+    "BUDGET_MODEL": 1,
+    "ITEM_BUDGET": 10,
+    "MEASURE_ROW": 1,
+    "QUOTA_WEIGHT": 22,
+    "ROLE_SCORECARD": 1
+   },
+   "flow": {},
+   "quota_readings": {},
+   "snapshots": {
+    "LIMITS": 1,
+    "POLICY": 1,
+    "ROLE_CONFIG": 4,
+    "RUNTIME": 1
+   },
+   "tool_events": {},
+   "turns": {
+    "TURN": 1
+   }
+  },
+  "roles": {
+   "router": {
+    "denials": 0,
+    "failed": 1,
+    "failed_tokens": 0,
+    "launched": 0,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 0,
+    "tokens": 0,
+    "tokens_per_useful": null,
+    "turns": 1,
+    "useful": 0
+   }
+  }
+ },
+ "schema_version": 1,
+ "total_records": 173
+}

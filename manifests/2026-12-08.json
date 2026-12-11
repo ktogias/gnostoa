@@ -12,9 +12,9 @@
    "sha256": "b5562ebb878d01afa43a69a09823cee54a174dc0e0c2511e87877fc3d2c97dd8"
   },
   "telemetry/v1/2026/12/08/decisions.jsonl": {
-   "bytes": 3586354,
-   "records": 6708,
-   "sha256": "39e979d4320fa43f733da08d0ffc52ad49890530eb81d1054a0642e63241d2ba"
+   "bytes": 3587335,
+   "records": 6709,
+   "sha256": "d1b90385b0b75e2562d42168e7ded0f4603f37945daa66740902095a50c0c496"
   },
   "telemetry/v1/2026/12/08/deliveries.jsonl": {
    "bytes": 96809,
@@ -58,7 +58,7 @@
   }
  },
  "gate": {
-  "data_files_scanned": 260,
+  "data_files_scanned": 267,
   "files": 10,
   "hits": 0,
   "result": "PASS",
@@ -67,7 +67,7 @@
  },
  "records": {
   "config_changes": 211,
-  "decisions": 6708,
+  "decisions": 6709,
   "deliveries": 94,
   "delivery": 2813,
   "evaluations": 241,
@@ -229,5 +229,5 @@
   }
  },
  "schema_version": 1,
- "total_records": 10746
+ "total_records": 10747
 }
