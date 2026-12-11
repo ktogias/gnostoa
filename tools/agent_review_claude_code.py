@@ -194,7 +194,7 @@ def extract_execution(turns: list[Any]) -> ExecutionResult:
     return ExecutionResult(
         provider_complete=False,
         report_text="",
-        partial_text=assistant,
+        partial_text=_all_assistant_text(turns),
         diagnostic=result,
         usage=usage,
         budget_exhausted=budget_exhausted,

@@ -2573,6 +2573,16 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertNotIn("Findings: bug in foo.py", complete_report)
         self.assertEqual("Done reviewing.", complete_report)
 
+        extracted_incomplete = claude.extract_execution(incomplete_turns)
+        self.assertFalse(extracted_incomplete.provider_complete)
+        self.assertIn("Findings: bug in foo.py", extracted_incomplete.partial_text)
+        self.assertIn("Done reviewing.", extracted_incomplete.partial_text)
+
+        extracted_complete = claude.extract_execution(complete_turns)
+        self.assertTrue(extracted_complete.provider_complete)
+        self.assertNotIn("Findings: bug in foo.py", extracted_complete.report_text)
+        self.assertEqual("Done reviewing.", extracted_complete.report_text)
+
     def test_read_report_uses_explicit_configured_turns_over_default(self) -> None:
         """read_report applies the explicit configured_turns budget rather than a
         hardcoded default."""
