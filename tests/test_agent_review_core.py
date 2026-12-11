@@ -2420,10 +2420,30 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         )
 
         historical_cases = (
-            ("47920080291", "a94b8346499691b82993eeb3fe3e8f82ace7a2bb", 45, 0.5561),
-            ("48119628294", "a94b8346499691b82993eeb3fe3e8f82ace7a2bb", 42, 0.6140),
-            ("48269039929", "1f3804a1f35203fe31a1e5805b28665636fcea68", 42, 0.6465),
-            ("48289523172", "50d3eecafa3a8fbccd4eb1f1e31ba13a62748005", 45, 0.6177),
+            (
+                "47920080291",
+                "a94b8346499691b82993eeb3fe3e8f82ace7a2bb",  # pragma: allowlist secret -- historical public head SHA
+                45,
+                0.5561,
+            ),
+            (
+                "48119628294",
+                "a94b8346499691b82993eeb3fe3e8f82ace7a2bb",  # pragma: allowlist secret -- historical public head SHA
+                42,
+                0.6140,
+            ),
+            (
+                "48269039929",
+                "1f3804a1f35203fe31a1e5805b28665636fcea68",  # pragma: allowlist secret -- historical public head SHA
+                42,
+                0.6465,
+            ),
+            (
+                "48289523172",
+                "50d3eecafa3a8fbccd4eb1f1e31ba13a62748005",  # pragma: allowlist secret -- historical public head SHA
+                45,
+                0.6177,
+            ),
         )
         for run_id, head_sha, num_turns, cost_usd in historical_cases:
             with self.subTest(run_id=run_id, head_sha=head_sha):
