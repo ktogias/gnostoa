@@ -2599,25 +2599,34 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertIn("turns=6/5", produced.text)
 
     def test_build_report_incomplete_vs_unavailable_handoff(self) -> None:
-        """_build_report distinguishes incomplete runs with partial output from
+        """read_report distinguishes incomplete runs with partial output from
         unavailable runs with no output."""
         from tools import agent_review_claude_code as claude
 
-        incomplete = claude._build_report(
-            [
-                {
-                    "type": "assistant",
-                    "message": {"content": [{"type": "text", "text": "Partial."}]},
-                }
-            ],
-            configured_turns=40,
-        )
+        with tempfile.TemporaryDirectory() as tmp:
+            partial_exec = pathlib.Path(tmp) / "partial.json"
+            partial_exec.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "assistant",
+                            "message": {
+                                "content": [{"type": "text", "text": "Partial."}]
+                            },
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            incomplete = claude.read_report(partial_exec, configured_turns=40)
+            empty_exec = pathlib.Path(tmp) / "empty.json"
+            empty_exec.write_text("[]", encoding="utf-8")
+            unavailable = claude.read_report(empty_exec, configured_turns=40)
         self.assertEqual("incomplete", incomplete.status)
-        unavailable = claude._build_report([], configured_turns=40)
         self.assertEqual("unavailable", unavailable.status)
 
     def test_post_report_resolve_report_delegates_to_delivery(self) -> None:
-        """_resolve_report delegates disposition to delivery.resolve_delivery."""
+        """main delegates disposition to delivery.resolve_delivery."""
         import importlib.util
 
         repo_root = pathlib.Path(__file__).resolve().parents[1]
@@ -2628,9 +2637,30 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
             self.fail("Expected post_report module spec and loader")
         post_report = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(post_report)
-        report, failed = post_report._resolve_report("failure", None)
-        self.assertTrue(failed)
-        self.assertEqual("unavailable", report.status)
+        env = {
+            "REPOSITORY": "o/r",
+            "ITEM_NUMBER": "540",
+            "HEAD_SHA": "a" * 40,
+            "REVIEW_OUTCOME": "failure",
+            "RUN_URL": "https://github.com/o/r/actions/runs/1",
+            "DELIVERY_SINCE": "2026-01-01T00:00:00Z",
+        }
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            unittest.mock.patch.dict(os.environ, env, clear=False),
+            unittest.mock.patch.object(
+                post_report,
+                "post_comment",
+                return_value="https://github.com/o/r/issues/540#issuecomment-1",
+            ) as mock_post,
+        ):
+            rc = post_report.main(
+                ["post_report.py", str(pathlib.Path(tmp) / "missing")]
+            )
+        self.assertEqual(0, rc)
+        mock_post.assert_called_once()
+        body = mock_post.call_args[0][1]["body"]
+        self.assertIn("unavailable", body.lower())
 
 
 if __name__ == "__main__":
