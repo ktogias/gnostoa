@@ -2537,11 +2537,11 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
                 self.assertIn("Coverage: unknown/unverified", body)
 
     def test_assistant_findings_preserved_when_later_turn_has_narration(self) -> None:
-        """Earlier assistant findings are preserved when a later turn contains only
-        narration."""
+        """Incomplete runs preserve all assistant turns; complete blank-result runs
+        return only the last assistant turn."""
         from tools import agent_review_claude_code as claude
 
-        turns = [
+        incomplete_turns = [
             {
                 "type": "assistant",
                 "message": {
@@ -2552,6 +2552,14 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
                 "type": "assistant",
                 "message": {"content": [{"type": "text", "text": "Done reviewing."}]},
             },
+        ]
+        incomplete_report, complete = claude.final_report(incomplete_turns)
+        self.assertFalse(complete)
+        self.assertIn("Findings: bug in foo.py", incomplete_report)
+        self.assertIn("Done reviewing.", incomplete_report)
+
+        complete_turns = [
+            *incomplete_turns,
             {
                 "type": "result",
                 "subtype": "success",
@@ -2560,10 +2568,10 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
                 "result": "",
             },
         ]
-        report, complete = claude.final_report(turns)
+        complete_report, complete = claude.final_report(complete_turns)
         self.assertTrue(complete)
-        self.assertIn("Findings: bug in foo.py", report)
-        self.assertIn("Done reviewing.", report)
+        self.assertNotIn("Findings: bug in foo.py", complete_report)
+        self.assertEqual("Done reviewing.", complete_report)
 
     def test_read_report_uses_explicit_configured_turns_over_default(self) -> None:
         """read_report applies the explicit configured_turns budget rather than a

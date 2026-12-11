@@ -75,6 +75,15 @@ def run_succeeded(turns: list[Any]) -> bool:
 
 
 def _last_assistant_text(turns: list[Any]) -> str:
+    """Return the last non-empty assistant text block, or empty string."""
+    for turn in reversed(turns):
+        texts = _assistant_texts(turn)
+        if texts:
+            return "\n".join(texts)
+    return ""
+
+
+def _all_assistant_text(turns: list[Any]) -> str:
     """Return all non-empty assistant text blocks in order, or empty string."""
     parts: list[str] = []
     for turn in turns:
@@ -101,11 +110,11 @@ def final_report(turns: list[Any]) -> tuple[str, bool]:
     """
     complete = run_succeeded(turns)
     result = _last_result_text(turns)
-    assistant = _last_assistant_text(turns)
     if complete:
         if result:
             return result, True
-        return assistant, True
+        return _last_assistant_text(turns), True
+    assistant = _all_assistant_text(turns)
     if result and assistant:
         return f"{result}\n\n{assistant}", False
     if result:
