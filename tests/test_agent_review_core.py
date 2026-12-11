@@ -2624,7 +2624,8 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location(
             "post_report", repo_root / ".github/review-context/post_report.py"
         )
-        assert spec is not None and spec.loader is not None
+        if spec is None or spec.loader is None:
+            self.fail("Expected post_report module spec and loader")
         post_report = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(post_report)
         report, failed = post_report._resolve_report("failure", None)
