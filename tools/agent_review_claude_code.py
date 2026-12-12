@@ -153,37 +153,44 @@ def _assistant_texts(turn: Any) -> list[str]:
     ]
 
 
+def _extract_usage(only: dict[str, Any]) -> tuple[ExecutionUsage | None, bool]:
+    raw_turns = only.get("num_turns")
+    num_turns = (
+        raw_turns
+        if isinstance(raw_turns, int) and not isinstance(raw_turns, bool)
+        else None
+    )
+    raw_cost = only.get("total_cost_usd")
+    cost_usd = (
+        float(raw_cost)
+        if isinstance(raw_cost, (int, float)) and not isinstance(raw_cost, bool)
+        else None
+    )
+    raw_subtype = only.get("subtype")
+    subtype = raw_subtype if isinstance(raw_subtype, str) and raw_subtype else None
+    budget_exhausted = subtype == "error_max_turns"
+    if num_turns is None and cost_usd is None and subtype is None:
+        return None, budget_exhausted
+    return (
+        ExecutionUsage(
+            turns=num_turns,
+            cost_usd=cost_usd,
+            provider_status=subtype,
+        ),
+        budget_exhausted,
+    )
+
+
 def extract_execution(turns: list[Any]) -> ExecutionResult:
     """Translate Claude execution turns into a neutral ``ExecutionResult``."""
     only = _terminal_result(turns)
     usage: ExecutionUsage | None = None
     budget_exhausted = False
     if only is not None:
-        raw_turns = only.get("num_turns")
-        num_turns = (
-            raw_turns
-            if isinstance(raw_turns, int) and not isinstance(raw_turns, bool)
-            else None
-        )
-        raw_cost = only.get("total_cost_usd")
-        cost_usd = (
-            float(raw_cost)
-            if isinstance(raw_cost, (int, float)) and not isinstance(raw_cost, bool)
-            else None
-        )
-        raw_subtype = only.get("subtype")
-        subtype = raw_subtype if isinstance(raw_subtype, str) and raw_subtype else None
-        budget_exhausted = subtype == "error_max_turns"
-        if num_turns is not None or cost_usd is not None or subtype is not None:
-            usage = ExecutionUsage(
-                turns=num_turns,
-                cost_usd=cost_usd,
-                provider_status=subtype,
-            )
+        usage, budget_exhausted = _extract_usage(only)
 
     complete = run_succeeded(turns)
-    terminal = _terminal_result(turns)
-    result = _result_text(terminal) if terminal is not None else ""
+    result = _result_text(only) if only is not None else ""
     assistant = _last_assistant_text(turns)
     if complete:
         return ExecutionResult(
