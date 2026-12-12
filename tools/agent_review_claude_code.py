@@ -182,7 +182,8 @@ def extract_execution(turns: list[Any]) -> ExecutionResult:
             )
 
     complete = run_succeeded(turns)
-    result = _last_result_text(turns)
+    terminal = _terminal_result(turns)
+    result = _result_text(terminal) if terminal is not None else ""
     assistant = _last_assistant_text(turns)
     if complete:
         return ExecutionResult(

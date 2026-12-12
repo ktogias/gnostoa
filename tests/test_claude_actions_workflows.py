@@ -9720,7 +9720,12 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
         if not arg_turns and re.search(
             r"--max-turns\s+\$\{\{\s*env\.CLAUDE_MAX_TURNS\s*\}\}", args
         ):
-            self.assertEqual(["40"], prompt_turns)
+            workflow_turns = str(
+                next(iter(load_yaml(MENTION_WORKFLOW)["jobs"].values()))["env"][
+                    "CLAUDE_MAX_TURNS"
+                ]
+            )
+            self.assertEqual([workflow_turns], prompt_turns)
         else:
             self.assertEqual(arg_turns, prompt_turns)
         for clause in clauses:

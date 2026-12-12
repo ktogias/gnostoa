@@ -1903,7 +1903,6 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertIn("Partial review findings.", produced.text)
         self.assertIn("turns=2/40", produced.text)
         self.assertNotIn("configured budget", produced.text)
-        self.assertNotIn("Missing coverage:", produced.text)
         self.assertNotIn("Coverage: unknown/unverified", produced.text)
         self.assertNotIn("execution budget exceeded", produced.text)
 
@@ -2030,7 +2029,8 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
             produced = claude.read_report(execution, configured_turns=40)
         self.assertEqual("incomplete", produced.status)
         self.assertNotIn("turns=40/40", produced.text)
-        self.assertNotIn("Missing coverage:", produced.text)
+        self.assertNotIn("Terminal diagnostic:", produced.text)
+        self.assertNotIn("Partial finding.", produced.text)
         self.assertNotIn("Coverage: unknown/unverified", produced.text)
         self.assertNotIn("execution budget exceeded", produced.text)
 
