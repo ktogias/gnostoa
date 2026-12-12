@@ -81,6 +81,8 @@ jobs:
       pull-requests: read
       issues: read
       actions: read # Downloading the event the trigger relayed, from its run
+    env:
+      CLAUDE_MAX_TURNS: "40"
     steps:
 
       # The reviewed candidate is never materialised as a working tree in this job.
@@ -235,7 +237,7 @@ jobs:
               }
             }
           claude_args: >-
-            --max-turns 40
+            --max-turns ${{ env.CLAUDE_MAX_TURNS }}
             --tools "Read,Grep,Glob"
             --allowedTools "Read,Grep,Glob"
           prompt: |

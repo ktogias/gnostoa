@@ -45,21 +45,28 @@ def sanitise(text: str) -> tuple[str, int]:
 
 
 def render_comment(
-    kind: str, text: str, *, run_url: str, head_sha: str, cut: bool = False
+    kind: str | AgentReport,
+    text: str = "",
+    *,
+    run_url: str,
+    head_sha: str,
+    cut: bool = False,
+    failed: bool = False,
 ) -> str:
-    """Return the comment body for a review of ``kind`` from this run.
-
-    ``kind`` is one of ``complete``, ``incomplete``, ``unavailable`` or ``failed``.
-    """
-    failed = kind == "failed"
-    report = AgentReport("unavailable" if failed else kind, text, cut)
+    """Return the comment body for a review report or ``kind`` from this run."""
+    if isinstance(kind, AgentReport):
+        report = kind
+        is_failed = failed
+    else:
+        is_failed = failed or (kind == "failed")
+        report = AgentReport("unavailable" if kind == "failed" else kind, text, cut)
     return delivery.render_comment(
         report,
         reviewer=claude.REVIEWER_NAME,
         poster=github.POSTED_BY,
         provenance=f"Run: {run_url} · Reviewed revision: `{head_sha}`",
         secret_patterns=_SECRETS,
-        failed=failed,
+        failed=is_failed,
     )
 
 
@@ -116,6 +123,14 @@ def _identity() -> tuple[str, str, str, str, str] | None:
     return repository, item, head_sha, outcome, run_url
 
 
+def _resolve_report(
+    outcome: str, directory: pathlib.Path | None
+) -> tuple[AgentReport, bool]:
+    """Return ``(report, failed)`` using the core's generic delivery disposition."""
+    report = read_report(directory) if directory is not None else None
+    return delivery.resolve_delivery(outcome == "success", report)
+
+
 def main(argv: list[str]) -> int:
     """Post the review handed over in ``argv[1]`` to the admitted item."""
     if len(argv) != 2:
@@ -147,7 +162,7 @@ def main(argv: list[str]) -> int:
         print(f"refusing to post: {error}", file=sys.stderr)
         return 2
     received = directory is not None and os.environ.get("DOWNLOAD_OUTCOME") == "success"
-    if outcome == "success" and os.environ.get("REPORT_ARTIFACT") and not received:
+    if os.environ.get("REPORT_ARTIFACT") and not received:
         # The reviewing job handed a report over and it did not arrive here whole: a
         # failed download, not a review that never finished. The download's outcome
         # decides, since a failed one can leave part of the directory behind. Posting
@@ -160,13 +175,8 @@ def main(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 1
-    if outcome != "success":
-        kind, text, cut = "failed", "", False
-    elif directory is None:
-        kind, text, cut = "unavailable", "", False
-    else:
-        kind, text, cut = read_handoff(directory)
-    rendered = render_comment(kind, text, run_url=run_url, head_sha=head_sha, cut=cut)
+    report, failed = _resolve_report(outcome, directory)
+    rendered = render_comment(report, run_url=run_url, head_sha=head_sha, failed=failed)
     body = f"{marker}\n{rendered}"
     url = f"{github.API}/repos/{repository}/issues/{item}/comments"
     try:

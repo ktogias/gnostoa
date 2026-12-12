@@ -1753,14 +1753,18 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
                             "type": "result",
                             "subtype": "success",
                             "is_error": False,
+                            "num_turns": 3,
                             "result": "Looks fine.",
                         }
                     ]
                 ),
                 encoding="utf-8",
             )
-            produced = claude.read_report(execution)
-        self.assertEqual(("complete", "Looks fine.", False), tuple(produced)[:3])
+            produced = claude.read_report(execution, configured_turns=40)
+        self.assertEqual("complete", produced.status)
+        self.assertIn("Looks fine.", produced.text)
+        self.assertIn("turns=3/40", produced.text)
+        self.assertFalse(produced.cut)
 
     def test_an_empty_execution_is_an_unavailable_report_not_a_crash(self) -> None:
         """An execution file holding no turns at all has no report: `run_succeeded`
@@ -1775,6 +1779,898 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
             produced = claude.read_report(execution)
         self.assertEqual("unavailable", produced.status)
         self.assertEqual("The reviewer produced no final text.", produced.reason)
+
+    def test_error_max_turns_without_text_records_usage_and_incomplete(self) -> None:
+        """An execution that exhausts --max-turns with no final text publishes an
+        incomplete report recording actual usage, configured budget and missing scope."""
+        from tools import agent_review_claude_code as claude
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "result",
+                            "subtype": "error_max_turns",
+                            "is_error": False,
+                            "num_turns": 40,
+                            "total_cost_usd": 1.2345,
+                            "result": "",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution, configured_turns=40)
+        self.assertEqual("incomplete", produced.status)
+        self.assertIn("turns=40/40", produced.text)
+        self.assertIn("subtype=error_max_turns", produced.text)
+        self.assertIn("cost_usd=1.2345", produced.text)
+        self.assertIn("coverage is unknown/unverified", produced.text)
+
+    def test_error_max_turns_with_partial_text_preserves_text_and_usage(self) -> None:
+        """An execution that exhausts --max-turns after emitting partial assistant text
+        preserves that text and appends usage, configured budget and missing coverage."""
+        from tools import agent_review_claude_code as claude
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "assistant",
+                            "message": {
+                                "content": [
+                                    {"type": "text", "text": "Partial finding: X."}
+                                ]
+                            },
+                        },
+                        {
+                            "type": "result",
+                            "subtype": "error_max_turns",
+                            "is_error": False,
+                            "num_turns": 40,
+                            "result": "",
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution, configured_turns=40)
+        self.assertEqual("incomplete", produced.status)
+        self.assertIn("Partial finding: X.", produced.text)
+        self.assertIn("turns=40/40", produced.text)
+        self.assertIn("Coverage: unknown/unverified", produced.text)
+
+    def test_non_max_turns_error_without_text_returns_unavailable(self) -> None:
+        """An execution that fails for a non-turn-limit reason with no final text
+        returns unavailable rather than claiming the execution budget was exhausted."""
+        from tools import agent_review_claude_code as claude
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "result",
+                            "subtype": "error_during_execution",
+                            "is_error": True,
+                            "num_turns": 2,
+                            "result": "",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution)
+        self.assertEqual("unavailable", produced.status)
+        self.assertEqual("The reviewer produced no final text.", produced.reason)
+
+    def test_non_max_turns_error_with_text_preserves_usage_without_budget_notice(
+        self,
+    ) -> None:
+        """An execution that fails for a non-turn-limit reason after producing text
+        preserves the partial text and usage without attributing the failure to the
+        turn budget."""
+        from tools import agent_review_claude_code as claude
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            turns_payload = [
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {"type": "text", "text": "Partial review findings."}
+                        ]
+                    },
+                },
+                {
+                    "type": "result",
+                    "subtype": "error_during_execution",
+                    "is_error": True,
+                    "num_turns": 2,
+                    "result": "",
+                },
+            ]
+            execution.write_text(json.dumps(turns_payload), encoding="utf-8")
+            produced = claude.read_report(execution, configured_turns=40)
+        self.assertFalse(claude.extract_execution(turns_payload).budget_exhausted)
+        self.assertEqual("incomplete", produced.status)
+        self.assertIn("Partial review findings.", produced.text)
+        self.assertIn("turns=2/40", produced.text)
+        self.assertNotIn("configured budget", produced.text)
+        self.assertNotIn("Coverage: unknown/unverified", produced.text)
+        self.assertNotIn("execution budget exceeded", produced.text)
+
+    def test_success_exceeding_configured_turns_is_incomplete(self) -> None:
+        """A result declaring success with num_turns > configured_turns is classified
+        as incomplete while preserving its report text and usage."""
+        from tools import agent_review_claude_code as claude
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "result",
+                            "subtype": "success",
+                            "is_error": False,
+                            "num_turns": 41,
+                            "total_cost_usd": 1.5,
+                            "result": "Looks fine.",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution, configured_turns=40)
+        self.assertEqual("incomplete", produced.status)
+        self.assertIn("Looks fine.", produced.text)
+        self.assertIn("turns=41/40", produced.text)
+        self.assertIn("Coverage: unknown/unverified", produced.text)
+
+    def test_empty_success_exceeding_configured_turns_is_incomplete(self) -> None:
+        """An empty result declaring success with num_turns > configured_turns is
+        classified as incomplete budget exhaustion rather than unavailable."""
+        from tools import agent_review_claude_code as claude
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "result",
+                            "subtype": "success",
+                            "is_error": False,
+                            "num_turns": 41,
+                            "total_cost_usd": 1.5,
+                            "result": "",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution, configured_turns=40)
+        self.assertEqual("incomplete", produced.status)
+        self.assertIn("exhausted its execution budget", produced.text)
+        self.assertIn("turns=41/40", produced.text)
+
+    def test_partial_text_exceeding_display_budget_keeps_usage_and_coverage_notice(
+        self,
+    ) -> None:
+        """Usage and missing-coverage notice appear before partial text so display
+        truncation (60k UTF-16 units / 65536 UTF-8 bytes) cannot drop them."""
+        from tools import agent_review_claude_code as claude
+
+        long_partial = "x" * 66000
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "assistant",
+                            "message": {
+                                "content": [{"type": "text", "text": long_partial}]
+                            },
+                        },
+                        {
+                            "type": "result",
+                            "subtype": "error_max_turns",
+                            "is_error": False,
+                            "num_turns": 40,
+                            "result": "",
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution, configured_turns=40)
+        self.assertEqual("incomplete", produced.status)
+        prefix = produced.text[:60000]
+        self.assertIn("turns=40/40", prefix)
+        self.assertIn("Coverage: unknown/unverified", prefix)
+
+    def test_trailing_turn_after_result_envelope_ignores_non_terminal_result_usage(
+        self,
+    ) -> None:
+        """A result envelope followed by another turn is not terminal, so neither
+        run_succeeded nor usage/subtype extraction treats it as authoritative."""
+        from tools import agent_review_claude_code as claude
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "result",
+                            "subtype": "error_max_turns",
+                            "is_error": False,
+                            "num_turns": 40,
+                            "result": "Partial finding.",
+                        },
+                        {
+                            "type": "assistant",
+                            "message": {
+                                "content": [{"type": "text", "text": "Trailing turn."}]
+                            },
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution, configured_turns=40)
+        self.assertEqual("incomplete", produced.status)
+        self.assertNotIn("turns=40/40", produced.text)
+        self.assertNotIn("Terminal diagnostic:", produced.text)
+        self.assertNotIn("Partial finding.", produced.text)
+        self.assertNotIn("Coverage: unknown/unverified", produced.text)
+        self.assertNotIn("execution budget exceeded", produced.text)
+
+    def test_configured_turns_default_matches_claude_workflow_max_turns(self) -> None:
+        """read_report does not hardcode a turn budget; the workflow's CLAUDE_MAX_TURNS
+        is the single authoritative budget passed through publish_report."""
+        import importlib.util
+        import inspect
+
+        from tools import agent_review_claude_code as claude
+
+        default = (
+            inspect.signature(claude.read_report).parameters["configured_turns"].default
+        )
+        self.assertIsNone(default)
+
+        repo_root = pathlib.Path(__file__).resolve().parents[1]
+        workflow = (repo_root / ".github/workflows/claude.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(workflow, r'CLAUDE_MAX_TURNS:\s*"40"')
+        self.assertIn("--max-turns ${{ env.CLAUDE_MAX_TURNS }}", workflow)
+
+        spec = importlib.util.spec_from_file_location(
+            "publish_report", repo_root / ".github/review-context/publish_report.py"
+        )
+        if spec is None or spec.loader is None:
+            self.fail("Failed to load module spec for publish_report")
+        publish_report = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(publish_report)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            execution = pathlib.Path(tmp) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "result",
+                            "subtype": "success",
+                            "num_turns": 15,
+                            "result": "All clear.",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            previous = os.environ.get("CLAUDE_MAX_TURNS")
+            os.environ["CLAUDE_MAX_TURNS"] = "12"
+            try:
+                status, text, _cut = publish_report.handoff(execution)
+            finally:
+                if previous is None:
+                    os.environ.pop("CLAUDE_MAX_TURNS", None)
+                else:
+                    os.environ["CLAUDE_MAX_TURNS"] = previous
+        self.assertEqual("incomplete", status)
+        self.assertIn("turns=15/12", text)
+
+    def test_error_max_turns_with_diagnostic_and_assistant_finding_preserves_both(
+        self,
+    ) -> None:
+        """A failed turn-limited run with both a nonblank error diagnostic and earlier
+        assistant findings preserves both through report construction and handoff."""
+        from tools import agent_review_claude_code as claude
+        from tools import agent_review_report as report_core
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "assistant",
+                            "message": {
+                                "content": [
+                                    {
+                                        "type": "text",
+                                        "text": "Found a critical authorization bug.",
+                                    }
+                                ]
+                            },
+                        },
+                        {
+                            "type": "result",
+                            "subtype": "error_max_turns",
+                            "num_turns": 40,
+                            "is_error": True,
+                            "result": "Maximum turns exceeded.",
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution, configured_turns=40)
+            handoff_dir = pathlib.Path(scratch) / "handoff"
+            report_core.write_handoff(produced, handoff_dir)
+            delivered = report_core.read_handoff(handoff_dir)
+        self.assertEqual("incomplete", produced.status)
+        self.assertEqual("incomplete", delivered.status)
+        self.assertEqual("Maximum turns exceeded.", delivered.diagnostic)
+        self.assertTrue(delivered.budget_exhausted)
+        self.assertIs(False, delivered.provider_complete)
+        self.assertIn("Terminal diagnostic: Maximum turns exceeded.", delivered.text)
+        self.assertIn("Found a critical authorization bug.", delivered.text)
+        self.assertIn("Coverage: unknown/unverified", delivered.text)
+
+        from tools import agent_review_delivery as delivery
+        from tools import agent_review_github as github
+
+        comment = delivery.render_comment(
+            delivered,
+            reviewer=claude.REVIEWER_NAME,
+            poster=github.POSTED_BY,
+            provenance="Run: https://github.com/o/r/actions/runs/9 · Reviewed revision: `"
+            + "a" * 40
+            + "`",
+            secret_patterns=github.SECRET_PATTERNS + claude.SECRET_PATTERNS,
+        )
+        self.assertIn("### Claude review incomplete", comment)
+        self.assertIn("Terminal diagnostic: Maximum turns exceeded.", comment)
+        self.assertIn("Found a critical authorization bug.", comment)
+        self.assertIn("Treat the change as not reviewed.", comment)
+
+    def test_neutral_execution_policy_evaluates_synthetic_inputs(self) -> None:
+        """Neutral evaluate_execution classifies synthetic ExecutionResult inputs
+        without depending on Claude's JSON format."""
+        from tools.agent_review_report import (
+            ExecutionBudget,
+            ExecutionResult,
+            ExecutionUsage,
+            evaluate_execution,
+        )
+
+        budget = ExecutionBudget(max_turns=10)
+        complete = evaluate_execution(
+            ExecutionResult(
+                provider_complete=True,
+                report_text="All clear.",
+                usage=ExecutionUsage(turns=4, cost_usd=0.25, provider_status="success"),
+            ),
+            budget,
+        )
+        self.assertEqual("complete", complete.status)
+        self.assertEqual("verified", complete.coverage)
+        self.assertIn("turns=4/10", complete.text)
+        self.assertIn("All clear.", complete.text)
+
+        over_budget = evaluate_execution(
+            ExecutionResult(
+                provider_complete=True,
+                report_text="All clear.",
+                partial_text="Partial finding.",
+                diagnostic="Maximum turns exceeded.",
+                budget_exhausted=True,
+                usage=ExecutionUsage(turns=11, provider_status="success"),
+            ),
+            budget,
+        )
+        self.assertEqual("incomplete", over_budget.status)
+        self.assertEqual("unknown", over_budget.coverage)
+        self.assertEqual(budget, over_budget.budget)
+        self.assertEqual(11, over_budget.usage.turns if over_budget.usage else None)
+        self.assertIn("turns=11/10", over_budget.text)
+        self.assertIn("Partial finding.", over_budget.text)
+        self.assertIn("Maximum turns exceeded.", over_budget.text)
+        self.assertIn("Coverage: unknown/unverified", over_budget.text)
+
+    def test_budget_exhausted_without_max_turns_is_incomplete(self) -> None:
+        """Provider-reported budget_exhausted excludes complete even when max_turns is unset."""
+        from tools.agent_review_report import (
+            ExecutionResult,
+            ExecutionUsage,
+            evaluate_execution,
+        )
+
+        report = evaluate_execution(
+            ExecutionResult(
+                provider_complete=True,
+                report_text="All clear.",
+                usage=ExecutionUsage(turns=5, provider_status="success"),
+                budget_exhausted=True,
+            ),
+            budget=None,
+        )
+        self.assertEqual("incomplete", report.status)
+        self.assertEqual("unknown", report.coverage)
+        self.assertIn("Coverage: unknown/unverified", report.text)
+
+    def test_handoff_preserves_usage_budget_and_over_budget_summary(self) -> None:
+        """write_handoff/read_handoff preserve usage, budget and coverage so
+        render_summary distinguishes an over-budget provider-success run."""
+        from tools.agent_review_report import (
+            ExecutionBudget,
+            ExecutionResult,
+            ExecutionUsage,
+            evaluate_execution,
+            read_handoff,
+            render_summary,
+            write_handoff,
+        )
+
+        report = evaluate_execution(
+            ExecutionResult(
+                provider_complete=True,
+                report_text="All clear.",
+                usage=ExecutionUsage(
+                    turns=42, cost_usd=1.25, provider_status="success"
+                ),
+            ),
+            ExecutionBudget(max_turns=40),
+        )
+        with tempfile.TemporaryDirectory() as scratch:
+            handoff_dir = pathlib.Path(scratch) / "handoff"
+            write_handoff(report, handoff_dir)
+            restored = read_handoff(handoff_dir)
+        self.assertEqual("incomplete", restored.status)
+        self.assertEqual(report.usage, restored.usage)
+        self.assertEqual(report.budget, restored.budget)
+        self.assertEqual("unknown", restored.coverage)
+        summary = render_summary(restored, reviewer="Claude")
+        self.assertIn("The reviewer declared a successful result", summary)
+        self.assertNotIn("ended without a successful", summary)
+
+    def test_structured_report_fields_survive_handoff_truncation_and_unavailable(
+        self,
+    ) -> None:
+        """AgentReport preserves diagnostic, budget_exhausted, provider_complete, usage,
+        budget and coverage across evaluate_execution, unavailable(), for_handoff()
+        truncation, and write_handoff/read_handoff with fail-closed validation."""
+        from tools.agent_review_report import (
+            HANDOFF_BYTES,
+            ExecutionBudget,
+            ExecutionResult,
+            ExecutionUsage,
+            evaluate_execution,
+            for_handoff,
+            read_handoff,
+            unavailable,
+            write_handoff,
+        )
+
+        budget = ExecutionBudget(max_turns=40)
+        usage = ExecutionUsage(
+            turns=2, cost_usd=0.05, provider_status="error_during_execution"
+        )
+        empty_err = evaluate_execution(
+            ExecutionResult(
+                provider_complete=False,
+                diagnostic="",
+                usage=usage,
+            ),
+            budget,
+        )
+        self.assertEqual("unavailable", empty_err.status)
+        self.assertEqual(usage, empty_err.usage)
+        self.assertEqual(budget, empty_err.budget)
+        self.assertEqual("", empty_err.diagnostic)
+        self.assertFalse(empty_err.budget_exhausted)
+        self.assertIs(False, empty_err.provider_complete)
+        self.assertEqual("unknown", empty_err.coverage)
+
+        unavail = unavailable(
+            "Empty output.",
+            usage=usage,
+            budget=budget,
+            diagnostic="Connection lost.",
+            budget_exhausted=False,
+            provider_complete=False,
+        )
+        self.assertEqual(unavail, for_handoff(unavail))
+
+        oversized = evaluate_execution(
+            ExecutionResult(
+                provider_complete=False,
+                partial_text="x" * (HANDOFF_BYTES + 500),
+                diagnostic="Maximum turns exceeded.",
+                budget_exhausted=True,
+                usage=ExecutionUsage(
+                    turns=40, cost_usd=1.1, provider_status="error_max_turns"
+                ),
+            ),
+            budget,
+        )
+        cut_report = for_handoff(oversized)
+        self.assertTrue(cut_report.cut)
+        self.assertEqual("Maximum turns exceeded.", cut_report.diagnostic)
+        self.assertTrue(cut_report.budget_exhausted)
+        self.assertIs(False, cut_report.provider_complete)
+        self.assertEqual(oversized.usage, cut_report.usage)
+        self.assertEqual(budget, cut_report.budget)
+        self.assertEqual("unknown", cut_report.coverage)
+
+        with tempfile.TemporaryDirectory() as scratch:
+            handoff_dir = pathlib.Path(scratch) / "handoff"
+            write_handoff(cut_report, handoff_dir)
+            restored = read_handoff(handoff_dir)
+            self.assertEqual(cut_report, restored)
+
+            bad_meta_dir = pathlib.Path(scratch) / "bad_meta"
+            write_handoff(cut_report, bad_meta_dir)
+            (bad_meta_dir / "meta.json").write_text(
+                json.dumps({"coverage": "unknown", "budget_exhausted": "yes"}),
+                encoding="utf-8",
+            )
+            self.assertEqual("unavailable", read_handoff(bad_meta_dir).status)
+
+    def test_neutral_delivery_disposition_and_over_budget_comment_rendering(
+        self,
+    ) -> None:
+        """Generic handoff delivery disposition lives in agent_review_delivery and
+        render_comment preserves structured over-budget status distinction."""
+        from tools.agent_review_delivery import render_comment, resolve_delivery
+        from tools.agent_review_report import (
+            ExecutionBudget,
+            ExecutionResult,
+            ExecutionUsage,
+            evaluate_execution,
+        )
+
+        over_budget = evaluate_execution(
+            ExecutionResult(
+                provider_complete=True,
+                report_text="All clear.",
+                usage=ExecutionUsage(
+                    turns=42, cost_usd=0.614, provider_status="success"
+                ),
+            ),
+            ExecutionBudget(max_turns=40),
+        )
+        delivered, failed = resolve_delivery(False, over_budget)
+        self.assertFalse(failed)
+        self.assertEqual(over_budget, delivered)
+
+        body = render_comment(
+            delivered,
+            reviewer="Second agent",
+            poster="the pipeline",
+            provenance="Run: https://ci.example/runs/1 · Reviewed revision: `abc`",
+            secret_patterns=(),
+            failed=failed,
+        )
+        self.assertIn("### Second agent review incomplete", body)
+        self.assertIn("The reviewer declared a successful result", body)
+        self.assertIn("Coverage is unknown/unverified", body)
+        self.assertNotIn("The reviewer did not finish.", body)
+
+        complete = evaluate_execution(
+            ExecutionResult(
+                provider_complete=True,
+                report_text="Looks good.",
+                usage=ExecutionUsage(turns=5, provider_status="success"),
+            ),
+            ExecutionBudget(max_turns=40),
+        )
+        refused_complete, failed_complete = resolve_delivery(False, complete)
+        self.assertTrue(failed_complete)
+        self.assertEqual("unavailable", refused_complete.status)
+
+        missing_on_success, failed_missing = resolve_delivery(True, None)
+        self.assertFalse(failed_missing)
+        self.assertEqual("unavailable", missing_on_success.status)
+
+    def test_historical_over_budget_success_replay_end_to_end(self) -> None:
+        """Deterministic replayed-metric fixtures for #540's four historical
+        over-budget-success runs across three distinct revisions pass through
+        publish_report -> handoff -> post_report with exact revision, usage, budget,
+        unknown coverage, and single-post idempotency.
+
+        These are deterministic replayed-metric fixtures, distinct from fresh provider
+        runs (live API credentials and raw execution.json logs are unavailable here).
+        """
+        import importlib.util
+
+        repo_root = pathlib.Path(__file__).resolve().parents[1]
+
+        def _load(name: str, rel: str) -> Any:
+            spec = importlib.util.spec_from_file_location(name, repo_root / rel)
+            if spec is None or spec.loader is None:
+                self.fail(f"Failed to load module spec for {rel}")
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+
+        publish_report = _load(
+            "publish_report_replay", ".github/review-context/publish_report.py"
+        )
+        post_report = _load(
+            "post_report_replay", ".github/review-context/post_report.py"
+        )
+
+        historical_cases = (
+            (
+                "47920080291",
+                "a94b8346499691b82993eeb3fe3e8f82ace7a2bb",  # pragma: allowlist secret -- historical public head SHA
+                45,
+                0.5561,
+            ),
+            (
+                "48119628294",
+                "a94b8346499691b82993eeb3fe3e8f82ace7a2bb",  # pragma: allowlist secret -- historical public head SHA
+                42,
+                0.6140,
+            ),
+            (
+                "48269039929",
+                "1f3804a1f35203fe31a1e5805b28665636fcea68",  # pragma: allowlist secret -- historical public head SHA
+                42,
+                0.6465,
+            ),
+            (
+                "48289523172",
+                "50d3eecafa3a8fbccd4eb1f1e31ba13a62748005",  # pragma: allowlist secret -- historical public head SHA
+                45,
+                0.6177,
+            ),
+        )
+
+        def _make_record_post(sink: list[str], target_run_id: str) -> Any:
+            def _record(
+                _url: str,
+                payload: dict[str, Any],
+                _marker: str,
+                _since: str,
+            ) -> str:
+                sink.append(payload["body"])
+                return f"https://github.com/o/r/issues/540#issuecomment-{target_run_id}"
+
+            return _record
+
+        for run_id, head_sha, num_turns, cost_usd in historical_cases:
+            with self.subTest(run_id=run_id, head_sha=head_sha):
+                posted_bodies: list[str] = []
+                _record_post = _make_record_post(posted_bodies, run_id)
+
+                with tempfile.TemporaryDirectory() as scratch:
+                    root = pathlib.Path(scratch)
+                    execution = root / "execution.json"
+                    summary = root / "summary.md"
+                    handoff_dir = root / "claude-review-report"
+                    execution.write_text(
+                        json.dumps(
+                            [
+                                {
+                                    "type": "result",
+                                    "subtype": "success",
+                                    "is_error": False,
+                                    "num_turns": num_turns,
+                                    "total_cost_usd": cost_usd,
+                                    "result": f"Replay fixture findings for {head_sha[:8]}.",
+                                }
+                            ]
+                        ),
+                        encoding="utf-8",
+                    )
+                    env = {
+                        "RUNNER_TEMP": scratch,
+                        "CLAUDE_MAX_TURNS": "40",
+                        "REPOSITORY": "ktogias/gnostoa",
+                        "ITEM_NUMBER": "540",
+                        "HEAD_SHA": head_sha,
+                        "REVIEW_OUTCOME": "failure",
+                        "RUN_URL": f"https://github.com/ktogias/gnostoa/actions/runs/{run_id}",
+                        "RUN_ATTEMPT": "1",
+                        "DELIVERY_SINCE": "2026-12-09T00:00:00Z",
+                        "REPORT_ARTIFACT": run_id,
+                        "DOWNLOAD_OUTCOME": "success",
+                    }
+                    with mock.patch.dict(os.environ, env):
+                        self.assertEqual(
+                            0,
+                            publish_report.main(
+                                [
+                                    "publish_report.py",
+                                    str(execution),
+                                    str(summary),
+                                    str(handoff_dir),
+                                ]
+                            ),
+                        )
+                        orig_post = post_report.post_comment
+                        post_report.post_comment = _record_post
+                        try:
+                            self.assertEqual(
+                                0,
+                                post_report.main(["post_report.py", str(handoff_dir)]),
+                            )
+                        finally:
+                            post_report.post_comment = orig_post
+
+                    summary_text = summary.read_text(encoding="utf-8")
+                    meta = json.loads((handoff_dir / "meta.json").read_text("utf-8"))
+                self.assertIn("## Review incomplete", summary_text)
+                self.assertIn("The reviewer declared a successful result", summary_text)
+                self.assertEqual("unknown", meta["coverage"])
+                self.assertTrue(meta["budget_exhausted"])
+                self.assertTrue(meta["provider_complete"])
+                self.assertEqual(1, len(posted_bodies))
+                body = posted_bodies[0]
+                self.assertIn("### Claude review incomplete", body)
+                self.assertIn(f"Reviewed revision: `{head_sha}`", body)
+                self.assertIn("The reviewer declared a successful result", body)
+                self.assertIn(f"turns={num_turns}/40", body)
+                self.assertIn(f"cost_usd={cost_usd:.4f}", body)
+                self.assertIn("Coverage: unknown/unverified", body)
+
+    def test_assistant_findings_preserved_when_later_turn_has_narration(self) -> None:
+        """Incomplete runs preserve all assistant turns; complete blank-result runs
+        return only the last assistant turn."""
+        from tools import agent_review_claude_code as claude
+
+        incomplete_turns = [
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [{"type": "text", "text": "Findings: bug in foo.py"}]
+                },
+            },
+            {
+                "type": "assistant",
+                "message": {"content": [{"type": "text", "text": "Done reviewing."}]},
+            },
+        ]
+        incomplete_report, complete = claude.final_report(incomplete_turns)
+        self.assertFalse(complete)
+        self.assertIn("Findings: bug in foo.py", incomplete_report)
+        self.assertIn("Done reviewing.", incomplete_report)
+
+        complete_turns = [
+            *incomplete_turns,
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 2,
+                "result": "",
+            },
+        ]
+        complete_report, complete = claude.final_report(complete_turns)
+        self.assertTrue(complete)
+        self.assertNotIn("Findings: bug in foo.py", complete_report)
+        self.assertEqual("Done reviewing.", complete_report)
+
+        extracted_incomplete = claude.extract_execution(incomplete_turns)
+        self.assertFalse(extracted_incomplete.provider_complete)
+        self.assertIn("Findings: bug in foo.py", extracted_incomplete.partial_text)
+        self.assertIn("Done reviewing.", extracted_incomplete.partial_text)
+
+        extracted_complete = claude.extract_execution(complete_turns)
+        self.assertTrue(extracted_complete.provider_complete)
+        self.assertNotIn("Findings: bug in foo.py", extracted_complete.report_text)
+        self.assertEqual("Done reviewing.", extracted_complete.report_text)
+
+    def test_read_report_uses_explicit_configured_turns_over_default(self) -> None:
+        """read_report applies the explicit configured_turns budget rather than a
+        hardcoded default."""
+        from tools import agent_review_claude_code as claude
+
+        with tempfile.TemporaryDirectory() as scratch:
+            execution = pathlib.Path(scratch) / "execution.json"
+            execution.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "result",
+                            "subtype": "success",
+                            "is_error": False,
+                            "num_turns": 6,
+                            "result": "Reviewed.",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            produced = claude.read_report(execution, configured_turns=5)
+        self.assertEqual("incomplete", produced.status)
+        self.assertIn("turns=6/5", produced.text)
+
+    def test_build_report_incomplete_vs_unavailable_handoff(self) -> None:
+        """read_report distinguishes incomplete runs with partial output from
+        unavailable runs with no output."""
+        from tools import agent_review_claude_code as claude
+
+        with tempfile.TemporaryDirectory() as tmp:
+            partial_exec = pathlib.Path(tmp) / "partial.json"
+            partial_exec.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "assistant",
+                            "message": {
+                                "content": [{"type": "text", "text": "Partial."}]
+                            },
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            incomplete = claude.read_report(partial_exec, configured_turns=40)
+            empty_exec = pathlib.Path(tmp) / "empty.json"
+            empty_exec.write_text("[]", encoding="utf-8")
+            unavailable = claude.read_report(empty_exec, configured_turns=40)
+        self.assertEqual("incomplete", incomplete.status)
+        self.assertEqual("unavailable", unavailable.status)
+
+    def test_post_report_resolve_report_delegates_to_delivery(self) -> None:
+        """main delegates disposition to delivery.resolve_delivery."""
+        import importlib.util
+
+        repo_root = pathlib.Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location(
+            "post_report", repo_root / ".github/review-context/post_report.py"
+        )
+        if spec is None or spec.loader is None:
+            self.fail("Expected post_report module spec and loader")
+        post_report = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(post_report)
+        env = {
+            "REPOSITORY": "o/r",
+            "ITEM_NUMBER": "540",
+            "HEAD_SHA": "a" * 40,
+            "REVIEW_OUTCOME": "failure",
+            "RUN_URL": "https://github.com/o/r/actions/runs/1",
+            "DELIVERY_SINCE": "2026-01-01T00:00:00Z",
+        }
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            unittest.mock.patch.dict(os.environ, env, clear=False),
+            unittest.mock.patch.object(
+                post_report,
+                "post_comment",
+                return_value="https://github.com/o/r/issues/540#issuecomment-1",
+            ) as mock_post,
+        ):
+            rc = post_report.main(
+                ["post_report.py", str(pathlib.Path(tmp) / "missing")]
+            )
+        self.assertEqual(0, rc)
+        mock_post.assert_called_once()
+        body = mock_post.call_args[0][1]["body"]
+        self.assertIn("unavailable", body.lower())
 
 
 if __name__ == "__main__":

@@ -2212,6 +2212,103 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
                 os.environ.clear()
                 os.environ.update(previous)
 
+    def test_the_poster_delivers_incomplete_handoff_on_failed_outcome(self) -> None:
+        """When the reviewing job fails (e.g. error_max_turns) after handing over an
+        incomplete report, the poster delivers that incomplete report, preserves
+        download retry if the artifact was not received, and never publishes a failed
+        action as a completed review.
+        """
+        poster = _load_script(POSTER)
+        posted: list[str] = []
+
+        def _fake_post_comment(
+            _u: str, payload: dict[str, str], _m: str, _s: str
+        ) -> str:
+            posted.append(payload["body"])
+            return "https://github.com/o/r/issues/7#issuecomment-1"
+
+        poster.post_comment = _fake_post_comment
+        with tempfile.TemporaryDirectory() as scratch:
+            handoff = pathlib.Path(scratch) / "claude-review-report"
+            env = {
+                "RUNNER_TEMP": scratch,
+                "REPOSITORY": "o/r",
+                "ITEM_NUMBER": "7",
+                "HEAD_SHA": "b" * 40,
+                "REVIEW_OUTCOME": "failure",
+                "RUN_URL": "https://github.com/o/r/actions/runs/9",
+                "DELIVERY_SINCE": "2026-10-03T09:00:00Z",
+            }
+            # Download failed on a failed review that still handed over an artifact:
+            # refuse to post so a rerun can retry the download.
+            with mock.patch.dict(
+                os.environ,
+                {**env, "REPORT_ARTIFACT": "4242", "DOWNLOAD_OUTCOME": "failure"},
+            ):
+                self.assertEqual(1, poster.main(["post_report.py", str(handoff)]))
+            self.assertEqual([], posted)
+
+            # Received incomplete handoff on a failed review: deliver as incomplete.
+            handoff.mkdir()
+            (handoff / "status").write_text("incomplete\n", encoding="utf-8")
+            (handoff / "report.txt").write_text("Partial findings.\n", encoding="utf-8")
+            with mock.patch.dict(
+                os.environ,
+                {**env, "REPORT_ARTIFACT": "4242", "DOWNLOAD_OUTCOME": "success"},
+            ):
+                self.assertEqual(0, poster.main(["post_report.py", str(handoff)]))
+            self.assertEqual(1, len(posted))
+            self.assertIn("incomplete", posted[0].lower())
+            self.assertIn("Partial findings.", posted[0])
+
+            # Received complete handoff on a failed review: never publish as complete.
+            (handoff / "status").write_text("complete\n", encoding="utf-8")
+            (handoff / "report.txt").write_text("Looks fine.\n", encoding="utf-8")
+            with mock.patch.dict(
+                os.environ,
+                {**env, "REPORT_ARTIFACT": "4242", "DOWNLOAD_OUTCOME": "success"},
+            ):
+                self.assertEqual(0, poster.main(["post_report.py", str(handoff)]))
+            self.assertEqual(2, len(posted))
+            self.assertNotIn("Looks fine.", posted[1])
+            self.assertIn("unavailable", posted[1].lower())
+            self.assertIn("did not complete", posted[1].lower())
+
+            # Received over-budget provider-declared success handoff on a failed review:
+            # post_report preserves structured meta.json fields into delivery.render_comment.
+            over_budget_handoff = pathlib.Path(scratch) / "over-budget-handoff"
+            from tools.agent_review_report import (
+                ExecutionBudget,
+                ExecutionResult,
+                ExecutionUsage,
+                evaluate_execution,
+                write_handoff,
+            )
+
+            over_budget_report = evaluate_execution(
+                ExecutionResult(
+                    provider_complete=True,
+                    report_text="All clear.",
+                    usage=ExecutionUsage(
+                        turns=42, cost_usd=0.614, provider_status="success"
+                    ),
+                ),
+                ExecutionBudget(max_turns=40),
+            )
+            write_handoff(over_budget_report, over_budget_handoff)
+            with mock.patch.dict(
+                os.environ,
+                {**env, "REPORT_ARTIFACT": "4242", "DOWNLOAD_OUTCOME": "success"},
+            ):
+                self.assertEqual(
+                    0, poster.main(["post_report.py", str(over_budget_handoff)])
+                )
+            self.assertEqual(3, len(posted))
+            self.assertIn("### Claude review incomplete", posted[2])
+            self.assertIn("The reviewer declared a successful result", posted[2])
+            self.assertIn("Coverage is unknown/unverified", posted[2])
+            self.assertNotIn("The reviewer did not finish.", posted[2])
+
     def test_the_publisher_hands_the_report_over_without_risking_the_summary(
         self,
     ) -> None:
@@ -2244,7 +2341,7 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
                 self.assertEqual(
                     "complete\n", (handoff / "status").read_text(encoding="utf-8")
                 )
-                self.assertEqual(
+                self.assertIn(
                     "Finding one.", (handoff / "report.txt").read_text(encoding="utf-8")
                 )
                 self.assertIn("Finding one.", summary.read_text(encoding="utf-8"))
@@ -9560,7 +9657,9 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
                 _claude_step(load_yaml(MENTION_WORKFLOW))["with"]["claude_args"]
             ).split()
         )
-        self.assertRegex(args, r"--max-turns \d+")
+        self.assertRegex(
+            args, r"--max-turns (?:\d+|\$\{\{\s*env\.CLAUDE_MAX_TURNS\s*\}\})"
+        )
 
     def test_mention_reviewer_inventory_is_the_granted_read_tools(self) -> None:
         """A permission allowlist alone leaves other built-ins visible to the model.
@@ -9575,7 +9674,9 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
                 values = re.findall(rf"--{flag}\s+[\"']?([^\s\"']+)", args)
                 self.assertEqual(1, len(values), f"one explicit --{flag} is required")
                 self.assertEqual({"Read", "Grep", "Glob"}, set(values[0].split(",")))
-        self.assertRegex(args, r"--max-turns\s+40(?:\s|$)")
+        self.assertRegex(
+            args, r"--max-turns\s+\$\{\{\s*env\.CLAUDE_MAX_TURNS\s*\}\}(?:\s|$)"
+        )
 
     def _assert_request_first(self, prompt: str) -> None:
         clauses = _prompt_clauses(prompt)
@@ -9614,10 +9715,19 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
     def _assert_truthful_completion(self, prompt: str, args: str) -> None:
         clauses = _prompt_clauses(prompt)
         # One budget, and it is the session's.
-        self.assertEqual(
-            re.findall(r"--max-turns\s+(\d+)", args),
-            re.findall(r"(\d+) agentic turns", " ".join(clauses)),
-        )
+        prompt_turns = re.findall(r"(\d+) agentic turns", " ".join(clauses))
+        arg_turns = re.findall(r"--max-turns\s+(\d+)", args)
+        if not arg_turns and re.search(
+            r"--max-turns\s+\$\{\{\s*env\.CLAUDE_MAX_TURNS\s*\}\}", args
+        ):
+            workflow_turns = str(
+                next(iter(load_yaml(MENTION_WORKFLOW)["jobs"].values()))["env"][
+                    "CLAUDE_MAX_TURNS"
+                ]
+            )
+            self.assertEqual([workflow_turns], prompt_turns)
+        else:
+            self.assertEqual(arg_turns, prompt_turns)
         for clause in clauses:
             if _COMPLETION_SUBJECT.search(clause):
                 self.assertTrue(

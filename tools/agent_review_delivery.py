@@ -4,8 +4,8 @@ Provider- and agent-neutral. A provider adapter supplies a ``CommentSink`` -- ho
 create a comment, and how to find one this pipeline already created -- and the
 credential shapes its own platform issues; an agent adapter supplies the reviewer's
 name and its credential shapes. Everything else is here, the same for every pair:
-rendering, sanitising and the post-once algorithm (Decisions 0094 rule 22, 0098 rules
-5 and 6).
+generic handoff delivery disposition (``resolve_delivery``), rendering, sanitising and
+the post-once algorithm (Decisions 0094 rule 22, 0098 rules 5 and 6).
 
 What reaches a public thread is model output shaped by untrusted content, so it is
 treated as untrusted:
@@ -39,7 +39,11 @@ import unicodedata
 from collections.abc import Callable, Iterable
 from typing import Protocol
 
-from tools.agent_review_report import AgentReport
+from tools.agent_review_report import (
+    AgentReport,
+    is_over_budget_provider_success,
+    unavailable,
+)
 
 COMMENT_LIMIT = 65536
 _TEXT_BUDGET = 60000
@@ -269,6 +273,27 @@ def _fenced(text: str) -> str:
     return f"{fence}text\n{text}\n{fence}"
 
 
+def resolve_delivery(
+    execution_succeeded: bool, report: AgentReport | None
+) -> tuple[AgentReport, bool]:
+    """Apply generic delivery disposition to a handed-over ``AgentReport``.
+
+    Returns ``(effective_report, failed)``. A failed execution may still deliver an
+    explicitly ``incomplete`` handoff, but never delivers a ``complete`` handoff as a
+    finished review.
+    """
+    if not execution_succeeded:
+        if report is not None and report.status == "incomplete":
+            return report, False
+        return unavailable("The review did not complete."), True
+    if report is None:
+        return (
+            unavailable("The review finished, but its report is unavailable."),
+            False,
+        )
+    return report, False
+
+
 def render_comment(
     report: AgentReport,
     *,
@@ -321,15 +346,21 @@ def render_comment(
     )
     complete = report.status == "complete"
     heading = f"{reviewer} review" if complete else f"{reviewer} review incomplete"
-    caveat = (
-        ""
-        if complete
-        else (
+    if complete:
+        caveat = ""
+    elif is_over_budget_provider_success(report):
+        caveat = (
+            "The reviewer declared a successful result, but the execution did not "
+            "meet the configured execution budget and is not admissible as a complete "
+            "review. Coverage is unknown/unverified unless independently established; "
+            "treat the output below as advisory evidence only.\n\n"
+        )
+    else:
+        caveat = (
             "The reviewer did not finish. What follows is the last text it produced, "
             "which may be a diagnostic rather than findings. Treat the change as not "
             "reviewed.\n\n"
         )
-    )
     notes = "".join(f"- {notice}\n" for notice in notices)
     return (
         f"### {heading}\n\n{advisory}\n\n{provenance}\n\n{notes}\n{caveat}"

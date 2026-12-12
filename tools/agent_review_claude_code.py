@@ -22,7 +22,14 @@ import re
 from typing import Any
 
 from tools.agent_review_delivery import SecretPattern
-from tools.agent_review_report import AgentReport, unavailable
+from tools.agent_review_report import (
+    AgentReport,
+    ExecutionBudget,
+    ExecutionResult,
+    ExecutionUsage,
+    evaluate_execution,
+    unavailable,
+)
 
 REVIEWER_NAME = "Claude"
 # What a request must carry to be one for this agent. Matched case-insensitively, as
@@ -38,6 +45,14 @@ SECRET_PATTERNS: tuple[SecretPattern, ...] = (
 )
 
 
+def _terminal_result(turns: list[Any]) -> dict[str, Any] | None:
+    """Return the single result envelope if it ends ``turns``, else ``None``."""
+    results = [t for t in turns if isinstance(t, dict) and t.get("type") == "result"]
+    if len(results) != 1 or turns[-1] is not results[0]:
+        return None
+    return dict(results[0])
+
+
 def run_succeeded(turns: list[Any]) -> bool:
     """Return whether the execution stream ends in a successful result envelope.
 
@@ -51,18 +66,40 @@ def run_succeeded(turns: list[Any]) -> bool:
     # successful Claude result"). With two, the status came from one and the text
     # could come from another, so an error diagnostic followed by an empty success
     # was published as a finished review.
-    results = [t for t in turns if isinstance(t, dict) and t.get("type") == "result"]
-    if len(results) != 1:
-        return False
-    (only,) = results
-    # And it ends the stream. The pinned action breaks on the first result, so a real
-    # execution file never has a turn after it; one that does is not what the action
-    # writes, and its status cannot be trusted.
-    if turns[-1] is not only:
+    only = _terminal_result(turns)
+    if only is None:
         return False
     # `is False`, not falsiness: a missing, null or zero flag is the absence of a
     # failure signal, which is exactly what the rule above refuses.
     return only.get("is_error") is False and only.get("subtype") == "success"
+
+
+def _last_assistant_text(turns: list[Any]) -> str:
+    """Return the last non-empty assistant text block, or empty string."""
+    for turn in reversed(turns):
+        texts = _assistant_texts(turn)
+        if texts:
+            return "\n".join(texts)
+    return ""
+
+
+def _all_assistant_text(turns: list[Any]) -> str:
+    """Return all non-empty assistant text blocks in order, or empty string."""
+    parts: list[str] = []
+    for turn in turns:
+        texts = _assistant_texts(turn)
+        if texts:
+            parts.append("\n".join(texts))
+    return "\n\n".join(parts)
+
+
+def _last_result_text(turns: list[Any]) -> str:
+    """Return the last non-blank result string, or empty string."""
+    for turn in reversed(turns):
+        result = _result_text(turn)
+        if result:
+            return result
+    return ""
 
 
 def final_report(turns: list[Any]) -> tuple[str, bool]:
@@ -72,18 +109,19 @@ def final_report(turns: list[Any]) -> tuple[str, bool]:
     first: a diagnostic and a report are both non-empty strings.
     """
     complete = run_succeeded(turns)
-    for turn in reversed(turns):
-        result = _result_text(turn)
+    result = _last_result_text(turns)
+    if complete:
         if result:
-            return result, complete
-    # Fall back to the last assistant text block -- the assistant's, and only its
-    # text blocks. Any turn with message text used to qualify, so a user or tool
-    # turn's text, which is the reviewer's *input*, could be published as its report.
-    for turn in reversed(turns):
-        texts = _assistant_texts(turn)
-        if texts:
-            return "\n".join(texts), complete
-    return "", complete
+            return result, True
+        return _last_assistant_text(turns), True
+    assistant = _all_assistant_text(turns)
+    if result and assistant:
+        return f"{result}\n\n{assistant}", False
+    if result:
+        return result, False
+    if assistant:
+        return assistant, False
+    return "", False
 
 
 def _result_text(turn: Any) -> str:
@@ -115,7 +153,75 @@ def _assistant_texts(turn: Any) -> list[str]:
     ]
 
 
-def read_report(execution_file: pathlib.Path) -> AgentReport:
+def _extract_usage(only: dict[str, Any]) -> tuple[ExecutionUsage | None, bool]:
+    raw_turns = only.get("num_turns")
+    num_turns = (
+        raw_turns
+        if isinstance(raw_turns, int) and not isinstance(raw_turns, bool)
+        else None
+    )
+    raw_cost = only.get("total_cost_usd")
+    cost_usd = (
+        float(raw_cost)
+        if isinstance(raw_cost, (int, float)) and not isinstance(raw_cost, bool)
+        else None
+    )
+    raw_subtype = only.get("subtype")
+    subtype = raw_subtype if isinstance(raw_subtype, str) and raw_subtype else None
+    budget_exhausted = subtype == "error_max_turns"
+    if num_turns is None and cost_usd is None and subtype is None:
+        return None, budget_exhausted
+    return (
+        ExecutionUsage(
+            turns=num_turns,
+            cost_usd=cost_usd,
+            provider_status=subtype,
+        ),
+        budget_exhausted,
+    )
+
+
+def extract_execution(turns: list[Any]) -> ExecutionResult:
+    """Translate Claude execution turns into a neutral ``ExecutionResult``."""
+    only = _terminal_result(turns)
+    usage: ExecutionUsage | None = None
+    budget_exhausted = False
+    if only is not None:
+        usage, budget_exhausted = _extract_usage(only)
+
+    complete = run_succeeded(turns)
+    result = _result_text(only) if only is not None else ""
+    assistant = _last_assistant_text(turns)
+    if complete:
+        return ExecutionResult(
+            provider_complete=True,
+            report_text=result or assistant,
+            usage=usage,
+            budget_exhausted=budget_exhausted,
+        )
+    return ExecutionResult(
+        provider_complete=False,
+        report_text="",
+        partial_text=_all_assistant_text(turns),
+        diagnostic=result,
+        usage=usage,
+        budget_exhausted=budget_exhausted,
+    )
+
+
+def _build_report(turns: list[object], *, configured_turns: int | None) -> AgentReport:
+    """Build an AgentReport from parsed execution turns."""
+    budget = (
+        ExecutionBudget(max_turns=configured_turns)
+        if configured_turns is not None
+        else None
+    )
+    return evaluate_execution(extract_execution(turns), budget)
+
+
+def read_report(
+    execution_file: pathlib.Path, *, configured_turns: int | None = None
+) -> AgentReport:
     """Return the report the execution file holds, or an unavailable one saying why."""
     try:
         # Checked before the parse. The report is bounded later, but the whole
@@ -133,7 +239,4 @@ def read_report(execution_file: pathlib.Path) -> AgentReport:
         return unavailable(f"Could not read the execution output: {error}")
     if not isinstance(turns, list):
         return unavailable("The execution output was not a list of turns.")
-    report, complete = final_report(turns)
-    if not report.strip():
-        return unavailable("The reviewer produced no final text.")
-    return AgentReport("complete" if complete else "incomplete", report, False)
+    return _build_report(turns, configured_turns=configured_turns)
