@@ -1,5 +1,5 @@
 {
- "collector_sha256": "6a71dee0db5a2ad751b9bd9bb11c9bae21e22d2a5acde91fcef65e1f610babb9",
+ "collector_sha256": "fe65b1988a2df5247d9356fa7ad2f761c7b1024e61148b89970580c62ad970f9",
  "collector_version": "s689-1",
  "data_through": "2026-11-29T23:59:59.000Z",
  "day": "2026-11-29",
@@ -12,9 +12,9 @@
    "sha256": "708c3367ada94c6124f5afbf52b04fbeb2bba491fa32a333e86cab155bb7fd0a"
   },
   "telemetry/v1/2026/11/29/decisions.jsonl": {
-   "bytes": 2920040,
-   "records": 5414,
-   "sha256": "62690d777156a5c8bff4042cb3a4a36f4a0e589dc89db348f8fc492c3839965a"
+   "bytes": 2927742,
+   "records": 5432,
+   "sha256": "6d88de0e8025768c58899226c18bad16816c5cc7e308118d86049125c97ec6ae"
   },
   "telemetry/v1/2026/11/29/deliveries.jsonl": {
    "bytes": 202081,
@@ -29,7 +29,7 @@
   "telemetry/v1/2026/11/29/evaluations.jsonl": {
    "bytes": 28855,
    "records": 33,
-   "sha256": "014c4a2b4fbee1df95b2eff90dbdd8391654ee4bc61d08d2cb02be2a7d3bbdc1"
+   "sha256": "fad9ca646edccbba634236036e493b83409b26ea977e91aae4bdcb9d0959d496"
   },
   "telemetry/v1/2026/11/29/flow.jsonl": {
    "bytes": 45730,
@@ -42,9 +42,9 @@
    "sha256": "71e53b66e6bf8aae1bca5373dda5f85a233e0a5972a8d2a4330536b224f4c8d1"
   },
   "telemetry/v1/2026/11/29/snapshots.jsonl": {
-   "bytes": 247719,
-   "records": 209,
-   "sha256": "930fc1d763e91b897750c8d17785522fb698feeea97b338782cc03890cdba2ce"
+   "bytes": 248773,
+   "records": 210,
+   "sha256": "0af17887c85284d1a846b03a0303cf5daaa40e668d90b1d14f8fbd29ecbe9d8a"
   },
   "telemetry/v1/2026/11/29/tool_events.jsonl": {
    "bytes": 204716,
@@ -58,7 +58,7 @@
   }
  },
  "gate": {
-  "data_files_scanned": 267,
+  "data_files_scanned": 280,
   "files": 10,
   "hits": 0,
   "result": "PASS",
@@ -67,17 +67,17 @@
  },
  "records": {
   "config_changes": 122,
-  "decisions": 5414,
+  "decisions": 5432,
   "deliveries": 175,
   "delivery": 3361,
   "evaluations": 33,
   "flow": 56,
   "quota_readings": 3800,
-  "snapshots": 209,
+  "snapshots": 210,
   "tool_events": 188,
   "turns": 658
  },
- "report_sha256": "36880b0a5593fb6bdea1740fca15441e6e04114f140211c830f0a6beba862d0d",
+ "report_sha256": "e8251db9c5e34e10ecc5fca394127ee6a6d367d97227b9fa4c60db4de5b085ed",
  "rollup": {
   "kinds": {
    "config_changes": {
@@ -155,7 +155,7 @@
    "snapshots": {
     "LIMITS": 8,
     "POLICY": 1,
-    "QUOTA": 195,
+    "QUOTA": 196,
     "ROLE_CONFIG": 4,
     "RUNTIME": 1
    },
@@ -225,5 +225,5 @@
   }
  },
  "schema_version": 1,
- "total_records": 14016
+ "total_records": 14035
 }

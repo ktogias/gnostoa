@@ -192,6 +192,7 @@ Join keys: `subject.input_key` joins a role turn to its Router job, peer result 
 | LIVENESS_COMPILED | one S750 controller liveness request compiled from verified facts instead of a Router turn (kind, rule, the custody state and reason it recorded) |
 | LIVENESS_DEFERRED | one S786 controller liveness request held at the ingress for its next read (PROVIDER_UNREAD; reads, deferred seconds, the age of the provider view): no Router turn, asked again on the next cycle |
 | LIVENESS_ROUTED | one S750 controller liveness request routed to the Router (kind, the typed reason it was not compiled, provider read) |
+| MEASURED_TURN | one B10 model turn of another kind measured in ADJUDICATION_TURN form (kind as stage: REREVIEW, NARRATIVE, WITHDRAWAL, IMPLEMENTER, ROUTER; items, timeout, duration, tools, tokens, complete or timed out) |
 | MERGE_READY_COMPILED | one S809 MERGE_READY request compiled into one execute_guarded_merge assignment instead of a Router model turn (tokens avoided) |
 | MERGE_READY_EMITTED | one S809 MERGE_READY head (approved by the Owner, merge-admission green, open, not a draft, no change request or Owner question) whose one merge request entered the Router ingress |
 | MERGE_READY_ROUTED | one S809 MERGE_READY request left to the Router (the typed reason: a moved head, a stale or unread fact, a spent attempt, a refused seal) |

@@ -547,12 +547,8 @@ def nnls(rows, y, names, counts=None, sweeps=3000):
 
 
 def _percentile(values, q):
-    values = sorted(values)
-    if not values:
-        return None
-    position = (len(values) - 1) * q
-    low, high = math.floor(position), math.ceil(position)
-    return values[low] + (values[high] - values[low]) * (position - low)
+    from queue_age_report import quantile
+    return quantile(values, q)  # B6: the one quantile rule
 
 
 def _fit(rows, y, names, params, reference=None):
