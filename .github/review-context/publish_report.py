@@ -39,7 +39,12 @@ _NO_EXECUTION = (
 
 def _configured_turns_from_env() -> int | None:
     raw = os.environ.get("CLAUDE_MAX_TURNS", "").strip()
-    return int(raw) if raw else None
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
 
 
 def render(execution_file: pathlib.Path, *, configured_turns: int | None = None) -> str:

@@ -108,19 +108,15 @@ def final_report(turns: list[Any]) -> tuple[str, bool]:
     The two travel together because the caller cannot recover the second from the
     first: a diagnostic and a report are both non-empty strings.
     """
-    complete = run_succeeded(turns)
-    result = _last_result_text(turns)
-    if complete:
-        if result:
-            return result, True
-        return _last_assistant_text(turns), True
-    assistant = _all_assistant_text(turns)
-    if result and assistant:
-        return f"{result}\n\n{assistant}", False
-    if result:
-        return result, False
-    if assistant:
-        return assistant, False
+    execution = extract_execution(turns)
+    if execution.provider_complete:
+        return execution.report_text, True
+    if execution.diagnostic and execution.partial_text:
+        return f"{execution.diagnostic}\n\n{execution.partial_text}", False
+    if execution.diagnostic:
+        return execution.diagnostic, False
+    if execution.partial_text:
+        return execution.partial_text, False
     return "", False
 
 

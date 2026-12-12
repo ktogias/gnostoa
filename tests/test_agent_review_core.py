@@ -2081,6 +2081,8 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
             os.environ["CLAUDE_MAX_TURNS"] = "12"
             try:
                 status, text, _cut = publish_report.handoff(execution)
+                os.environ["CLAUDE_MAX_TURNS"] = "forty"
+                invalid_status, invalid_text, _ = publish_report.handoff(execution)
             finally:
                 if previous is None:
                     os.environ.pop("CLAUDE_MAX_TURNS", None)
@@ -2088,6 +2090,8 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
                     os.environ["CLAUDE_MAX_TURNS"] = previous
         self.assertEqual("incomplete", status)
         self.assertIn("turns=15/12", text)
+        self.assertEqual("incomplete", invalid_status)
+        self.assertNotIn("turns=15/12", invalid_text)
 
     def test_error_max_turns_with_diagnostic_and_assistant_finding_preserves_both(
         self,
