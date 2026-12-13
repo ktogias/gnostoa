@@ -1777,5 +1777,179 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertEqual("The reviewer produced no final text.", produced.reason)
 
 
+class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
+    """Budget evaluation, schema=2 handoff metadata, and over-budget rendering."""
+
+    def test_format_usage_renders_configured_and_measured_fields(self) -> None:
+        from tools import agent_review_report as report
+
+        self.assertEqual("", report.format_usage(None, None))
+        self.assertEqual(
+            "Execution usage: configured_turns=12.",
+            report.format_usage(None, report.ExecutionBudget(max_turns=12)),
+        )
+        self.assertEqual(
+            "Execution usage: turns=5/12, subtype=success, cost_usd=0.4200.",
+            report.format_usage(
+                report.ExecutionUsage(
+                    turns=5, cost_usd=0.42, provider_status="success"
+                ),
+                report.ExecutionBudget(max_turns=12),
+            ),
+        )
+
+    def test_evaluate_execution_enforces_budget_and_classifies_outcomes(self) -> None:
+        from tools import agent_review_report as report
+
+        budget = report.ExecutionBudget(max_turns=10)
+        compliant = report.evaluate_execution(
+            report.ExecutionResult(
+                provider_complete=True,
+                report_text="All checks passed.",
+                usage=report.ExecutionUsage(
+                    turns=4, cost_usd=0.1, provider_status="success"
+                ),
+            ),
+            budget,
+        )
+        self.assertEqual("complete", compliant.status)
+        self.assertEqual("compliant", compliant.budget_compliance)
+        self.assertFalse(compliant.budget_exhausted)
+        self.assertIn("Execution usage: turns=4/10", compliant.text)
+
+        exceeded = report.evaluate_execution(
+            report.ExecutionResult(
+                provider_complete=True,
+                report_text="Looks good.",
+                partial_text="Checking files...",
+                diagnostic="hit turn cap",
+                usage=report.ExecutionUsage(
+                    turns=11, cost_usd=1.25, provider_status="success"
+                ),
+            ),
+            budget,
+        )
+        self.assertEqual("incomplete", exceeded.status)
+        self.assertTrue(exceeded.budget_exhausted)
+        self.assertEqual("exceeded", exceeded.budget_compliance)
+        self.assertTrue(report.is_over_budget_provider_success(exceeded))
+        self.assertIn("Earlier assistant evidence (unverified):", exceeded.text)
+        self.assertIn("Terminal diagnostic: hit turn cap", exceeded.text)
+
+        missing_usage = report.evaluate_execution(
+            report.ExecutionResult(provider_complete=True, report_text="Done."),
+            budget,
+        )
+        self.assertEqual("incomplete", missing_usage.status)
+        self.assertEqual("unknown", missing_usage.budget_compliance)
+
+        bad_budget = report.evaluate_execution(
+            report.ExecutionResult(provider_complete=True, report_text="Done."),
+            report.ExecutionBudget(max_turns=0),
+        )
+        self.assertEqual("incomplete", bad_budget.status)
+        self.assertEqual("config_error", bad_budget.budget_compliance)
+        self.assertIn("Configuration error:", bad_budget.text)
+
+        exhausted_empty = report.evaluate_execution(
+            report.ExecutionResult(
+                provider_complete=False,
+                budget_exhausted=True,
+                usage=report.ExecutionUsage(turns=10),
+            ),
+            budget,
+        )
+        self.assertEqual("incomplete", exhausted_empty.status)
+        self.assertIn("exhausted its execution budget", exhausted_empty.text)
+
+    def test_handoff_schema_v2_roundtrips_and_redacts_secrets(self) -> None:
+        from tools import agent_review_report as report
+
+        with tempfile.TemporaryDirectory() as scratch:
+            handoff_dir = pathlib.Path(scratch) / "handoff"
+            original = report.AgentReport(
+                "incomplete",
+                "Partial findings",
+                False,
+                usage=report.ExecutionUsage(
+                    turns=8, cost_usd=0.5, provider_status="error_max_turns"
+                ),
+                budget=report.ExecutionBudget(max_turns=8),
+                coverage="unverified",
+                diagnostic="token=ghp_secret123\x00",
+                budget_exhausted=True,
+                provider_complete=False,
+                budget_compliance="exceeded",
+            )
+            secret = (re.compile(r"ghp_[A-Za-z0-9]+"), "GITHUB_TOKEN")
+            report.write_handoff(original, handoff_dir, secret_patterns=(secret,))
+            status_text = (handoff_dir / "status").read_text(encoding="utf-8")
+            self.assertIn("schema=2", status_text)
+            meta = json.loads((handoff_dir / "meta.json").read_text(encoding="utf-8"))
+            self.assertEqual("token=[REDACTED GITHUB_TOKEN] ", meta["diagnostic"])
+
+            loaded = report.read_handoff(handoff_dir)
+            self.assertEqual("incomplete", loaded.status)
+            self.assertEqual("unverified", loaded.coverage)
+            self.assertTrue(loaded.budget_exhausted)
+            self.assertFalse(loaded.provider_complete)
+            self.assertEqual("exceeded", loaded.budget_compliance)
+            self.assertEqual(report.ExecutionBudget(max_turns=8), loaded.budget)
+            self.assertEqual(8, loaded.usage.turns if loaded.usage else None)
+
+    def test_handoff_rejects_missing_or_contradictory_schema_v2_metadata(self) -> None:
+        from tools import agent_review_report as report
+
+        with tempfile.TemporaryDirectory() as scratch:
+            root = pathlib.Path(scratch)
+            missing_meta = root / "missing_meta"
+            missing_meta.mkdir()
+            (missing_meta / "report.txt").write_text("ok", encoding="utf-8")
+            (missing_meta / "status").write_text(
+                "complete\nschema=2\n", encoding="utf-8"
+            )
+            self.assertEqual("unavailable", report.read_handoff(missing_meta).status)
+
+            contradictory = root / "contradictory"
+            contradictory.mkdir()
+            (contradictory / "report.txt").write_text("ok", encoding="utf-8")
+            (contradictory / "status").write_text(
+                "complete\nschema=2\n", encoding="utf-8"
+            )
+            (contradictory / "meta.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "coverage": "unknown",
+                        "budget_exhausted": True,
+                        "provider_complete": True,
+                        "budget_compliance": "exceeded",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            loaded = report.read_handoff(contradictory)
+            self.assertEqual("unavailable", loaded.status)
+            self.assertIn("contradictory", loaded.reason)
+
+    def test_render_summary_marks_over_budget_provider_success_incomplete(self) -> None:
+        from tools import agent_review_report as report
+
+        over_budget = report.AgentReport(
+            "incomplete",
+            "Looks fine.",
+            False,
+            usage=report.ExecutionUsage(turns=11),
+            budget=report.ExecutionBudget(max_turns=10),
+            budget_exhausted=True,
+            provider_complete=True,
+            budget_compliance="exceeded",
+        )
+        summary = report.render_summary(over_budget, reviewer="Claude")
+        self.assertTrue(summary.startswith("## Review incomplete\n"))
+        self.assertIn("did not\nmeet the configured execution budget", summary)
+        self.assertIn("Looks fine.", summary)
+
+
 if __name__ == "__main__":
     unittest.main()

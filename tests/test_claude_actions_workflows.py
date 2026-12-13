@@ -2242,7 +2242,8 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
                 argv = ["publish_report.py", str(execution), str(summary), str(handoff)]
                 self.assertEqual(0, publisher.main(argv))
                 self.assertEqual(
-                    "complete\n", (handoff / "status").read_text(encoding="utf-8")
+                    "complete\nschema=2\n",
+                    (handoff / "status").read_text(encoding="utf-8"),
                 )
                 self.assertEqual(
                     "Finding one.", (handoff / "report.txt").read_text(encoding="utf-8")
