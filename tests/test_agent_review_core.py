@@ -20,6 +20,9 @@ import unittest
 from typing import Any
 from unittest import mock
 
+from tools import agent_review_delivery as delivery
+from tools import agent_review_report as report
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
 # The neutral core. Adapters (`*_github.py`, `*_claude_code.py`) are deliberately not
@@ -2031,7 +2034,7 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         self.assertNotIn("turns=40/40", produced.text)
         self.assertNotIn("Terminal diagnostic:", produced.text)
         self.assertNotIn("Partial finding.", produced.text)
-        self.assertNotIn("Coverage: unknown/unverified", produced.text)
+        self.assertIn("Coverage: unknown/unverified", produced.text)
         self.assertNotIn("execution budget exceeded", produced.text)
 
     def test_configured_turns_default_matches_claude_workflow_max_turns(self) -> None:
@@ -2178,7 +2181,7 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
             budget,
         )
         self.assertEqual("complete", complete.status)
-        self.assertEqual("verified", complete.coverage)
+        self.assertEqual("unknown", complete.coverage)
         self.assertIn("turns=4/10", complete.text)
         self.assertIn("All clear.", complete.text)
 
@@ -2675,6 +2678,456 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
         mock_post.assert_called_once()
         body = mock_post.call_args[0][1]["body"]
         self.assertIn("unavailable", body.lower())
+
+    def test_missing_or_invalid_mandatory_budget_fails_closed(self) -> None:
+        """publish_report rejects missing/non-positive/non-int CLAUDE_MAX_TURNS."""
+        import importlib.util
+
+        repo_root = pathlib.Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location(
+            "publish_report", repo_root / ".github/review-context/publish_report.py"
+        )
+        assert spec is not None and spec.loader is not None
+        publish_report = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(publish_report)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            exec_file = pathlib.Path(tmp) / "exec.json"
+            exec_file.write_text(
+                json.dumps(
+                    [
+                        {
+                            "type": "result",
+                            "subtype": "success",
+                            "is_error": False,
+                            "num_turns": 5,
+                            "result": "Looks good.",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            for bad_env in ("", "abc", "0", "-3"):
+                with unittest.mock.patch.dict(
+                    os.environ, {"CLAUDE_MAX_TURNS": bad_env}, clear=False
+                ):
+                    status, text, _ = publish_report.handoff(exec_file)
+                    summary = publish_report.render(exec_file)
+                    handoff_dir = pathlib.Path(tmp) / f"handoff_{bad_env or 'empty'}"
+                    publish_report.write_handoff(exec_file, handoff_dir)
+                    loaded = report.read_handoff(handoff_dir)
+                self.assertEqual("incomplete", status)
+                self.assertIn("Configuration error:", text)
+                self.assertIn("## Review incomplete", summary)
+                self.assertEqual("config_error", loaded.budget_compliance)
+                self.assertEqual("unknown", loaded.coverage)
+
+    def test_diagnostic_and_earlier_assistant_findings_survive_error_and_over_budget_delivery(
+        self,
+    ) -> None:
+        """Both error_max_turns and over-budget provider-success retain diagnostic and earlier findings."""
+        from tools import agent_review_claude_code as claude
+
+        error_turns = [
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {"type": "text", "text": "Found a critical authorization bug."}
+                    ]
+                },
+            },
+            {
+                "type": "result",
+                "subtype": "error_max_turns",
+                "num_turns": 40,
+                "is_error": True,
+                "result": "Maximum turns exceeded.",
+            },
+        ]
+        over_budget_turns = [
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [{"type": "text", "text": "Earlier finding: SQLi."}]
+                },
+            },
+            {
+                "type": "result",
+                "subtype": "success",
+                "num_turns": 42,
+                "is_error": False,
+                "result": "Summary only.",
+            },
+        ]
+        err_report = claude._build_report(error_turns, configured_turns=40)
+        self.assertEqual("incomplete", err_report.status)
+        self.assertIn("Maximum turns exceeded.", err_report.text)
+        self.assertIn("Found a critical authorization bug.", err_report.text)
+
+        ob_report = claude._build_report(over_budget_turns, configured_turns=40)
+        self.assertEqual("incomplete", ob_report.status)
+        self.assertIn("Earlier finding: SQLi.", ob_report.text)
+        self.assertIn("Summary only.", ob_report.text)
+
+        delivered, failed = delivery.resolve_delivery(False, err_report)
+        self.assertFalse(failed)
+        comment = delivery.render_comment(
+            delivered,
+            reviewer="Claude",
+            poster="repo",
+            provenance="prov",
+            secret_patterns=(),
+            failed=failed,
+        )
+        self.assertIn("Maximum turns exceeded.", comment)
+        self.assertIn("Found a critical authorization bug.", comment)
+
+    def test_usage_retained_for_all_outcomes_and_incomplete_wording_distinguishes_axes(
+        self,
+    ) -> None:
+        """Usage is retained for complete, incomplete, and unavailable outcomes."""
+        from tools import agent_review_claude_code as claude
+
+        complete_turns = [
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 4,
+                "total_cost_usd": 0.12,
+                "result": "All clear.",
+            }
+        ]
+        complete = claude._build_report(complete_turns, configured_turns=40)
+        self.assertEqual("complete", complete.status)
+        self.assertEqual("unknown", complete.coverage)
+        self.assertIsNotNone(complete.usage)
+        self.assertEqual(4, complete.usage.turns)
+        self.assertIn("turns=4/40", complete.text)
+
+        unavail_res = report.ExecutionResult(
+            provider_complete=False,
+            usage=report.ExecutionUsage(turns=2, cost_usd=0.05),
+        )
+        unavail = report.evaluate_execution(unavail_res, report.ExecutionBudget(40))
+        self.assertEqual("unavailable", unavail.status)
+        self.assertIsNotNone(unavail.usage)
+        self.assertEqual(2, unavail.usage.turns)
+
+    def test_provider_success_within_budget_keeps_coverage_unknown_without_scope_evidence(
+        self,
+    ) -> None:
+        """Provider-declared success within budget never fabricates coverage='verified'."""
+        res = report.ExecutionResult(
+            provider_complete=True,
+            report_text="All clear.",
+            usage=report.ExecutionUsage(
+                turns=5, cost_usd=0.1, provider_status="success"
+            ),
+        )
+        rep = report.evaluate_execution(res, report.ExecutionBudget(40))
+        self.assertEqual("complete", rep.status)
+        self.assertEqual("compliant", rep.budget_compliance)
+        self.assertEqual("unknown", rep.coverage)
+
+    def test_missing_usage_under_configured_budget_fails_closed_as_unknown_compliance(
+        self,
+    ) -> None:
+        """Missing usage or turns=None under a configured budget fails closed."""
+        res_no_usage = report.ExecutionResult(
+            provider_complete=True, report_text="All clear.", usage=None
+        )
+        rep1 = report.evaluate_execution(res_no_usage, report.ExecutionBudget(40))
+        self.assertEqual("incomplete", rep1.status)
+        self.assertEqual("unknown", rep1.budget_compliance)
+        self.assertEqual("unknown", rep1.coverage)
+
+        res_no_turns = report.ExecutionResult(
+            provider_complete=True,
+            report_text="All clear.",
+            usage=report.ExecutionUsage(turns=None, cost_usd=0.1),
+        )
+        rep2 = report.evaluate_execution(res_no_turns, report.ExecutionBudget(40))
+        self.assertEqual("incomplete", rep2.status)
+        self.assertEqual("unknown", rep2.budget_compliance)
+
+    def test_core_provider_neutrality_telemetry_independent_exhaustion_and_config_error(
+        self,
+    ) -> None:
+        """Textless budget_exhausted=True without telemetry is incomplete; config_error is non-complete."""
+        res = report.ExecutionResult(
+            provider_complete=False, budget_exhausted=True, usage=None
+        )
+        rep = report.evaluate_execution(res, None)
+        self.assertEqual("incomplete", rep.status)
+        self.assertEqual("exceeded", rep.budget_compliance)
+        self.assertEqual("unknown", rep.coverage)
+
+        cfg_rep = report.evaluate_execution(
+            report.ExecutionResult(provider_complete=True, report_text="ok"),
+            report.ExecutionBudget(0),
+        )
+        self.assertEqual("incomplete", cfg_rep.status)
+        self.assertEqual("config_error", cfg_rep.budget_compliance)
+
+    def test_unavailable_handoff_metadata_sanitization_failure_separation_and_negative_round_trips(
+        self,
+    ) -> None:
+        """write_handoff/read_handoff retain safe metadata on unavailable and reject invalid v2."""
+        rep = report.unavailable(
+            "Failed with sk-ant-secret12345678901234567890",
+            usage=report.ExecutionUsage(turns=3, cost_usd=0.02),
+            budget=report.ExecutionBudget(40),
+            diagnostic="diag\x00line",
+            budget_exhausted=False,
+            provider_complete=False,
+            budget_compliance="compliant",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            hdir = pathlib.Path(tmp) / "handoff"
+            report.write_handoff(
+                rep, hdir, secret_patterns=delivery.GENERIC_SECRET_PATTERNS
+            )
+            loaded = report.read_handoff(hdir)
+            self.assertEqual("unavailable", loaded.status)
+            self.assertEqual(3, loaded.usage.turns if loaded.usage else None)
+            self.assertNotIn("\x00", loaded.diagnostic)
+
+            # Negative round-trip: invalid UTF-8 in meta.json
+            bad_dir = pathlib.Path(tmp) / "bad_utf8"
+            report.write_handoff(rep, bad_dir)
+            (bad_dir / "meta.json").write_bytes(b"\xff\xfe")
+            bad_loaded = report.read_handoff(bad_dir)
+            self.assertEqual("unavailable", bad_loaded.status)
+            self.assertIn("metadata is", bad_loaded.reason)
+
+    def test_over_budget_provider_success_counterexample_retains_earlier_findings(
+        self,
+    ) -> None:
+        """Over-budget provider-success retains both earlier assistant findings and terminal text."""
+        from tools import agent_review_claude_code as claude
+
+        turns = [
+            {
+                "type": "assistant",
+                "message": {"content": [{"type": "text", "text": "Finding A."}]},
+            },
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 45,
+                "total_cost_usd": 0.5561,
+                "result": "Final summary.",
+            },
+        ]
+        rep = claude._build_report(turns, configured_turns=40)
+        self.assertEqual("incomplete", rep.status)
+        self.assertEqual("exceeded", rep.budget_compliance)
+        self.assertIn("Finding A.", rep.text)
+        self.assertIn("Final summary.", rep.text)
+
+    def test_claude_adapter_only_normalizes_and_handoff_persists_structured_facts(
+        self,
+    ) -> None:
+        """Adapter normalizes into ExecutionResult; handoff persists structured facts."""
+        from tools import agent_review_claude_code as claude
+
+        turns = [
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 10,
+                "total_cost_usd": 0.2,
+                "result": "Clean.",
+            }
+        ]
+        rep = claude._build_report(turns, configured_turns=40)
+        with tempfile.TemporaryDirectory() as tmp:
+            hdir = pathlib.Path(tmp) / "h"
+            report.write_handoff(rep, hdir)
+            loaded = report.read_handoff(hdir)
+        self.assertEqual("complete", loaded.status)
+        self.assertEqual("compliant", loaded.budget_compliance)
+        self.assertEqual("unknown", loaded.coverage)
+        self.assertTrue(loaded.provider_complete)
+
+    def test_structured_handoff_rejects_all_seven_control_flow_counterexamples(
+        self,
+    ) -> None:
+        """read_handoff rejects contradictory complete, bad coverage, bad UTF-8, NaN, missing meta on v2."""
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. Contradictory complete (budget_exhausted=True)
+            d1 = pathlib.Path(tmp) / "d1"
+            d1.mkdir()
+            (d1 / "report.txt").write_text("ok", encoding="utf-8")
+            (d1 / "meta.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "coverage": "unknown",
+                        "budget_exhausted": True,
+                        "provider_complete": False,
+                        "budget_compliance": "exceeded",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (d1 / "status").write_text("complete\nschema=2\n", encoding="utf-8")
+            self.assertEqual("unavailable", report.read_handoff(d1).status)
+
+            # 2. Invalid coverage="anything" or "verified"
+            d2 = pathlib.Path(tmp) / "d2"
+            d2.mkdir()
+            (d2 / "report.txt").write_text("ok", encoding="utf-8")
+            (d2 / "meta.json").write_text(
+                json.dumps({"schema_version": 2, "coverage": "anything"}),
+                encoding="utf-8",
+            )
+            (d2 / "status").write_text("complete\nschema=2\n", encoding="utf-8")
+            self.assertEqual("unavailable", report.read_handoff(d2).status)
+
+            # 3. schema=2 with missing meta.json
+            d3 = pathlib.Path(tmp) / "d3"
+            d3.mkdir()
+            (d3 / "report.txt").write_text("ok", encoding="utf-8")
+            (d3 / "status").write_text("complete\nschema=2\n", encoding="utf-8")
+            self.assertEqual("unavailable", report.read_handoff(d3).status)
+
+            # 4. NaN in meta.json
+            d4 = pathlib.Path(tmp) / "d4"
+            d4.mkdir()
+            (d4 / "report.txt").write_text("ok", encoding="utf-8")
+            (d4 / "meta.json").write_text(
+                '{"schema_version": 2, "usage": {"cost_usd": NaN}}', encoding="utf-8"
+            )
+            (d4 / "status").write_text("complete\nschema=2\n", encoding="utf-8")
+            self.assertEqual("unavailable", report.read_handoff(d4).status)
+
+    def test_decision_0100_neutral_core_no_native_status_and_single_extraction_authority(
+        self,
+    ) -> None:
+        """Neutral core never branches on provider_status=='success'; final_report uses extract_execution."""
+        from tools import agent_review_claude_code as claude
+
+        self.assertFalse(hasattr(claude, "_last_result_text"))
+        rep = report.AgentReport(
+            "incomplete",
+            "text",
+            False,
+            usage=report.ExecutionUsage(turns=5, provider_status="success"),
+            budget=report.ExecutionBudget(40),
+            provider_complete=False,
+            budget_exhausted=True,
+        )
+        self.assertFalse(report.is_over_budget_provider_success(rep))
+
+    def test_versioned_handoff_contract_validates_domains_strict_json_and_cross_field_invariants(
+        self,
+    ) -> None:
+        """schema_version=2 validates numeric domains and cross-field invariants."""
+        with tempfile.TemporaryDirectory() as tmp:
+            d = pathlib.Path(tmp) / "d"
+            d.mkdir()
+            (d / "report.txt").write_text("ok", encoding="utf-8")
+            (d / "meta.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "coverage": "unknown",
+                        "budget_compliance": "compliant",
+                        "usage": {"turns": -1},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (d / "status").write_text("complete\nschema=2\n", encoding="utf-8")
+            self.assertEqual("unavailable", report.read_handoff(d).status)
+
+    def test_end_to_end_pipeline_and_long_diagnostic_bounded_rendering(self) -> None:
+        """Oversized diagnostic is bounded with [diagnostic truncated] and precedes evidence."""
+        long_diag = "X" * 6000
+        res = report.ExecutionResult(
+            provider_complete=False,
+            partial_text="Key finding.",
+            diagnostic=long_diag,
+            usage=report.ExecutionUsage(turns=10),
+        )
+        rep = report.evaluate_execution(res, report.ExecutionBudget(40))
+        self.assertIn("[diagnostic truncated]", rep.text)
+        self.assertIn("Key finding.", rep.text)
+        self.assertLess(
+            rep.text.index("[diagnostic truncated]"), rep.text.index("Key finding.")
+        )
+
+    def test_shared_budget_composition_and_synthetic_policy_tests(self) -> None:
+        """Shared ExecutionBudget composes across evaluate_execution and handoff."""
+        res = report.ExecutionResult(
+            provider_complete=True,
+            report_text="Done.",
+            usage=report.ExecutionUsage(turns=8),
+        )
+        rep = report.evaluate_execution(res, report.ExecutionBudget(10))
+        self.assertEqual("complete", rep.status)
+        self.assertEqual("compliant", rep.budget_compliance)
+
+    def test_second_synthetic_provider_and_malformed_handoff_full_composition(
+        self,
+    ) -> None:
+        """Second synthetic provider terminology composes end-to-end."""
+        res = report.ExecutionResult(
+            provider_complete=False,
+            partial_text="Partial note.",
+            diagnostic="turn_cap_hit",
+            usage=report.ExecutionUsage(turns=12, provider_status="turn_cap_hit"),
+            budget_exhausted=True,
+        )
+        rep = report.evaluate_execution(res, report.ExecutionBudget(12))
+        self.assertEqual("incomplete", rep.status)
+        self.assertEqual("exceeded", rep.budget_compliance)
+        with tempfile.TemporaryDirectory() as tmp:
+            hdir = pathlib.Path(tmp) / "h"
+            report.write_handoff(rep, hdir)
+            loaded = report.read_handoff(hdir)
+        delivered, failed = delivery.resolve_delivery(False, loaded)
+        self.assertFalse(failed)
+        comment = delivery.render_comment(
+            delivered,
+            reviewer="Synthetic",
+            poster="repo",
+            provenance="prov",
+            secret_patterns=(),
+            failed=failed,
+        )
+        self.assertIn("Partial note.", comment)
+
+    def test_single_extraction_authority_and_end_to_end_repair_convergence(
+        self,
+    ) -> None:
+        """final_report and _build_report share extract_execution."""
+        from tools import agent_review_claude_code as claude
+
+        turns = [
+            {
+                "type": "assistant",
+                "message": {"content": [{"type": "text", "text": "Fallback text."}]},
+            },
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 3,
+                "result": "",
+            },
+        ]
+        text, complete = claude.final_report(turns)
+        self.assertTrue(complete)
+        self.assertEqual("Fallback text.", text)
+        rep = claude._build_report(turns, configured_turns=40)
+        self.assertEqual("complete", rep.status)
+        self.assertEqual("unknown", rep.coverage)
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ import pathlib
 import sys
 
 from tools import agent_review_claude_code as claude
+from tools.agent_review_delivery import GENERIC_SECRET_PATTERNS
 from tools.agent_review_paths import within
 from tools.agent_review_report import (
     for_handoff,
@@ -37,23 +38,36 @@ _NO_EXECUTION = (
 )
 
 
-def _configured_turns_from_env() -> int | None:
+def _resolve_configured_turns(
+    configured_turns: int | None,
+) -> tuple[int | None, str | None]:
+    if configured_turns is not None:
+        if (
+            isinstance(configured_turns, bool)
+            or not isinstance(configured_turns, int)
+            or configured_turns <= 0
+        ):
+            return None, "configured_turns must be a positive integer."
+        return configured_turns, None
     raw = os.environ.get("CLAUDE_MAX_TURNS", "").strip()
     if not raw:
-        return None
+        return None, "CLAUDE_MAX_TURNS is missing or empty."
     try:
-        return int(raw)
+        parsed = int(raw)
     except ValueError:
-        return None
+        return None, f"CLAUDE_MAX_TURNS must be a positive integer, got {raw!r}."
+    if parsed <= 0:
+        return None, f"CLAUDE_MAX_TURNS must be a positive integer, got {raw!r}."
+    return parsed, None
 
 
 def render(execution_file: pathlib.Path, *, configured_turns: int | None = None) -> str:
     """Return the publishable summary for ``execution_file``."""
-    turns = (
-        _configured_turns_from_env() if configured_turns is None else configured_turns
-    )
+    turns, config_error = _resolve_configured_turns(configured_turns)
     return render_summary(
-        claude.read_report(execution_file, configured_turns=turns),
+        claude.read_report(
+            execution_file, configured_turns=turns, config_error=config_error
+        ),
         reviewer=claude.REVIEWER_NAME,
     )
 
@@ -62,10 +76,12 @@ def handoff(
     execution_file: pathlib.Path, *, configured_turns: int | None = None
 ) -> tuple[str, str, bool]:
     """Return the status, text and cut the posting job will receive."""
-    turns = (
-        _configured_turns_from_env() if configured_turns is None else configured_turns
+    turns, config_error = _resolve_configured_turns(configured_turns)
+    bounded = for_handoff(
+        claude.read_report(
+            execution_file, configured_turns=turns, config_error=config_error
+        )
     )
-    bounded = for_handoff(claude.read_report(execution_file, configured_turns=turns))
     return bounded.status, bounded.text, bounded.cut
 
 
@@ -76,10 +92,14 @@ def write_handoff(
     configured_turns: int | None = None,
 ) -> None:
     """Hand the report in ``execution_file`` over through ``directory``."""
-    turns = (
-        _configured_turns_from_env() if configured_turns is None else configured_turns
+    turns, config_error = _resolve_configured_turns(configured_turns)
+    write_report(
+        claude.read_report(
+            execution_file, configured_turns=turns, config_error=config_error
+        ),
+        directory,
+        secret_patterns=(*GENERIC_SECRET_PATTERNS, *claude.SECRET_PATTERNS),
     )
-    write_report(claude.read_report(execution_file, configured_turns=turns), directory)
 
 
 def main(argv: list[str]) -> int:

@@ -17,6 +17,7 @@ produces three assertion failures against its oracle.
 from __future__ import annotations
 
 import json
+import math
 import pathlib
 import re
 from typing import Any
@@ -93,15 +94,6 @@ def _all_assistant_text(turns: list[Any]) -> str:
     return "\n\n".join(parts)
 
 
-def _last_result_text(turns: list[Any]) -> str:
-    """Return the last non-blank result string, or empty string."""
-    for turn in reversed(turns):
-        result = _result_text(turn)
-        if result:
-            return result
-    return ""
-
-
 def final_report(turns: list[Any]) -> tuple[str, bool]:
     """Return the reviewer's final text, and whether the run that produced it finished.
 
@@ -157,11 +149,14 @@ def _extract_usage(only: dict[str, Any]) -> tuple[ExecutionUsage | None, bool]:
         else None
     )
     raw_cost = only.get("total_cost_usd")
-    cost_usd = (
-        float(raw_cost)
-        if isinstance(raw_cost, (int, float)) and not isinstance(raw_cost, bool)
-        else None
-    )
+    cost_usd: float | None = None
+    if isinstance(raw_cost, (int, float)) and not isinstance(raw_cost, bool):
+        try:
+            candidate_cost = float(raw_cost)
+        except OverflowError:
+            candidate_cost = None
+        if candidate_cost is not None and math.isfinite(candidate_cost):
+            cost_usd = candidate_cost
     raw_subtype = only.get("subtype")
     subtype = raw_subtype if isinstance(raw_subtype, str) and raw_subtype else None
     budget_exhausted = subtype == "error_max_turns"
@@ -188,35 +183,47 @@ def extract_execution(turns: list[Any]) -> ExecutionResult:
     complete = run_succeeded(turns)
     result = _result_text(only) if only is not None else ""
     assistant = _last_assistant_text(turns)
+    partial_text = _all_assistant_text(turns)
     if complete:
         return ExecutionResult(
             provider_complete=True,
             report_text=result or assistant,
+            partial_text=partial_text,
             usage=usage,
             budget_exhausted=budget_exhausted,
         )
     return ExecutionResult(
         provider_complete=False,
         report_text="",
-        partial_text=_all_assistant_text(turns),
+        partial_text=partial_text,
         diagnostic=result,
         usage=usage,
         budget_exhausted=budget_exhausted,
     )
 
 
-def _build_report(turns: list[object], *, configured_turns: int | None) -> AgentReport:
+def _build_report(
+    turns: list[object],
+    *,
+    configured_turns: int | None,
+    config_error: str | None = None,
+) -> AgentReport:
     """Build an AgentReport from parsed execution turns."""
     budget = (
         ExecutionBudget(max_turns=configured_turns)
         if configured_turns is not None
         else None
     )
-    return evaluate_execution(extract_execution(turns), budget)
+    return evaluate_execution(
+        extract_execution(turns), budget, config_error=config_error
+    )
 
 
 def read_report(
-    execution_file: pathlib.Path, *, configured_turns: int | None = None
+    execution_file: pathlib.Path,
+    *,
+    configured_turns: int | None = None,
+    config_error: str | None = None,
 ) -> AgentReport:
     """Return the report the execution file holds, or an unavailable one saying why."""
     try:
@@ -235,4 +242,6 @@ def read_report(
         return unavailable(f"Could not read the execution output: {error}")
     if not isinstance(turns, list):
         return unavailable("The execution output was not a list of turns.")
-    return _build_report(turns, configured_turns=configured_turns)
+    return _build_report(
+        turns, configured_turns=configured_turns, config_error=config_error
+    )

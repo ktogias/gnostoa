@@ -2324,6 +2324,7 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
                 "type": "result",
                 "subtype": "success",
                 "is_error": False,
+                "num_turns": 4,
                 "result": "Finding one.",
             }
         ]
@@ -2333,13 +2334,14 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
             execution.write_text(json.dumps(turns), encoding="utf-8")
             summary = root / "summary.md"
             handoff = root / "claude-review-report"
-            previous = os.environ.get("RUNNER_TEMP")
-            os.environ["RUNNER_TEMP"] = scratch
-            try:
+            with mock.patch.dict(
+                os.environ, {"RUNNER_TEMP": scratch, "CLAUDE_MAX_TURNS": "40"}
+            ):
                 argv = ["publish_report.py", str(execution), str(summary), str(handoff)]
                 self.assertEqual(0, publisher.main(argv))
                 self.assertEqual(
-                    "complete\n", (handoff / "status").read_text(encoding="utf-8")
+                    "complete\nschema=2\n",
+                    (handoff / "status").read_text(encoding="utf-8"),
                 )
                 self.assertIn(
                     "Finding one.", (handoff / "report.txt").read_text(encoding="utf-8")
@@ -2360,11 +2362,6 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
                 # 300,000 bytes is past the handoff's 192 KiB, and the cut is stated.
                 self.assertTrue(cut)
                 self.assertGreater(len(report), 60000)
-            finally:
-                if previous is None:
-                    os.environ.pop("RUNNER_TEMP", None)
-                else:
-                    os.environ["RUNNER_TEMP"] = previous
 
     def test_a_retried_post_never_duplicates_the_review(self) -> None:
         """Creating a comment is not idempotent. A read timeout or a 5xx can arrive
@@ -2572,6 +2569,7 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
                 "type": "result",
                 "subtype": "success",
                 "is_error": False,
+                "num_turns": 4,
                 "result": report,
             }
         ]
@@ -2586,7 +2584,9 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
                 str(root / "summary.md"),
                 str(handoff),
             ]
-            with mock.patch.dict(os.environ, {"RUNNER_TEMP": scratch}):
+            with mock.patch.dict(
+                os.environ, {"RUNNER_TEMP": scratch, "CLAUDE_MAX_TURNS": "40"}
+            ):
                 self.assertEqual(0, publisher.main(argv))
             kind, text, cut = poster.read_handoff(handoff)
         self.assertEqual("complete", kind)

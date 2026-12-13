@@ -285,6 +285,24 @@ def resolve_delivery(
     if not execution_succeeded:
         if report is not None and report.status == "incomplete":
             return report, False
+        if report is not None:
+            reason = (
+                report.reason
+                if report.status == "unavailable" and report.reason
+                else "The review did not complete."
+            )
+            return (
+                unavailable(
+                    reason,
+                    usage=report.usage,
+                    budget=report.budget,
+                    diagnostic=report.diagnostic,
+                    budget_exhausted=report.budget_exhausted,
+                    provider_complete=report.provider_complete,
+                    budget_compliance=report.budget_compliance,
+                ),
+                True,
+            )
         return unavailable("The review did not complete."), True
     if report is None:
         return (
@@ -310,13 +328,18 @@ def render_comment(
     revision. ``failed`` says the reviewing job itself failed, whatever it handed over.
     """
     if failed or report.status == "unavailable":
-        reason = (
-            "The review did not complete."
-            if failed
-            else "The review finished, but its report is unavailable."
+        raw_reason = (
+            report.reason
+            if report.status == "unavailable" and report.reason
+            else (
+                "The review did not complete."
+                if failed
+                else "The review finished, but its report is unavailable."
+            )
         )
+        safe_reason, _ = sanitise(raw_reason, secret_patterns)
         return (
-            f"### {reviewer} review unavailable\n\n{reason} The run's log holds the "
+            f"### {reviewer} review unavailable\n\n{safe_reason} The run's log holds the "
             f"reason.\n\n{provenance}\n"
         )
     advisory = (

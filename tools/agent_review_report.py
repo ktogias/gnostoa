@@ -34,13 +34,19 @@ from __future__ import annotations
 
 import errno
 import json
+import math
 import os
 import pathlib
 import re
 import stat
+from collections.abc import Iterable
 from typing import NamedTuple
 
 STATUSES = frozenset({"complete", "incomplete", "unavailable"})
+COVERAGES = frozenset({"unknown", "unverified", "verified"})
+BUDGET_COMPLIANCES = frozenset(
+    {"compliant", "exceeded", "unknown", "unconfigured", "config_error"}
+)
 # What a summary shows of a report.
 REPORT_BYTES = 65536
 # What the delivering job receives. Three UTF-8 bytes can carry one UTF-16 unit, so a
@@ -48,6 +54,8 @@ REPORT_BYTES = 65536
 # own truncation notice stays true. The reader accepts at most 256 KiB.
 HANDOFF_BYTES = 192 * 1024
 _HANDOFF_READ_BYTES = 256 * 1024
+_DIAGNOSTIC_RENDER_BYTES = 4096
+_DIAGNOSTIC_META_BYTES = 16384
 _MIN_FENCE = 3
 _BACKTICK_RUN = re.compile(r"`+")
 
@@ -99,6 +107,7 @@ class AgentReport(NamedTuple):
     diagnostic: str = ""
     budget_exhausted: bool = False
     provider_complete: bool | None = None
+    budget_compliance: str = "unconfigured"
 
 
 def format_usage(
@@ -133,35 +142,76 @@ def _exceeded_budget(result: ExecutionResult, budget: ExecutionBudget | None) ->
     return result.usage.turns > budget.max_turns
 
 
+def _bounded_render_diagnostic(text: str) -> str:
+    encoded = text.encode("utf-8")
+    if len(encoded) <= _DIAGNOSTIC_RENDER_BYTES:
+        return text
+    truncated = encoded[:_DIAGNOSTIC_RENDER_BYTES].decode("utf-8", "ignore")
+    return f"{truncated}\n[diagnostic truncated]"
+
+
+def _is_valid_positive_budget(budget: ExecutionBudget | None) -> bool:
+    if budget is None or budget.max_turns is None:
+        return True
+    return (
+        isinstance(budget.max_turns, int)
+        and not isinstance(budget.max_turns, bool)
+        and budget.max_turns > 0
+    )
+
+
 def _incomplete_report(
     result: ExecutionResult,
     budget: ExecutionBudget | None,
     budget_exhausted: bool,
     usage_line: str,
+    *,
+    budget_compliance: str = "unconfigured",
+    config_error: str | None = None,
 ) -> AgentReport:
     diagnostic = result.diagnostic.strip()
     sections: list[str] = []
     if usage_line:
         sections.append(usage_line)
+    if config_error:
+        sections.append(f"Configuration error: {config_error}")
     if budget_exhausted:
         sections.append(
             "Coverage: unknown/unverified (execution budget exceeded; "
             "remaining scope may be unexamined)."
         )
+    elif budget_compliance == "unknown":
+        sections.append(
+            "Coverage: unknown/unverified (execution usage is missing under a "
+            "configured budget; compliance is unknown)."
+        )
+    elif budget_compliance == "config_error":
+        sections.append(
+            "Coverage: unknown/unverified (execution budget configuration is invalid)."
+        )
     if diagnostic:
-        sections.append(f"Terminal diagnostic: {diagnostic}")
-    evidence_text = result.partial_text.strip() or result.report_text.strip()
-    if evidence_text:
-        sections.append(evidence_text)
+        sections.append(
+            f"Terminal diagnostic: {_bounded_render_diagnostic(diagnostic)}"
+        )
+    partial = result.partial_text.strip()
+    report = result.report_text.strip()
+    if partial and report and partial != report:
+        sections.append(f"Earlier assistant evidence (unverified):\n{partial}")
+        sections.append(f"Terminal result:\n{report}")
+    elif partial or report:
+        sections.append(partial or report)
 
-    if not evidence_text and not diagnostic:
-        if budget_exhausted and usage_line:
+    if not partial and not report and not diagnostic and not config_error:
+        if budget_exhausted:
+            body = (
+                "The reviewer exhausted its execution budget before emitting a "
+                "final report; coverage is unknown/unverified."
+            )
+            if usage_line:
+                body = f"{body}\n\n{usage_line}"
             return AgentReport(
                 "incomplete",
-                (
-                    "The reviewer exhausted its execution budget before emitting a "
-                    f"final report; coverage is unknown/unverified.\n\n{usage_line}"
-                ),
+                body,
                 False,
                 usage=result.usage,
                 budget=budget,
@@ -169,6 +219,7 @@ def _incomplete_report(
                 diagnostic=diagnostic,
                 budget_exhausted=True,
                 provider_complete=result.provider_complete,
+                budget_compliance=budget_compliance,
             )
         return unavailable(
             "The reviewer produced no final text.",
@@ -177,6 +228,7 @@ def _incomplete_report(
             diagnostic=diagnostic,
             budget_exhausted=budget_exhausted,
             provider_complete=result.provider_complete,
+            budget_compliance=budget_compliance,
         )
 
     return AgentReport(
@@ -189,20 +241,61 @@ def _incomplete_report(
         diagnostic=diagnostic,
         budget_exhausted=budget_exhausted,
         provider_complete=result.provider_complete,
+        budget_compliance=budget_compliance,
     )
 
 
 def evaluate_execution(
-    result: ExecutionResult, budget: ExecutionBudget | None = None
+    result: ExecutionResult,
+    budget: ExecutionBudget | None = None,
+    *,
+    config_error: str | None = None,
 ) -> AgentReport:
     """Apply provider-neutral execution policy to a normalized ``ExecutionResult``."""
-    budget_exhausted = result.budget_exhausted or _exceeded_budget(result, budget)
-    complete = result.provider_complete and not budget_exhausted
-    usage_line = format_usage(result.usage, budget)
+    effective_config_error = config_error
+    if not effective_config_error and not _is_valid_positive_budget(budget):
+        effective_config_error = "ExecutionBudget.max_turns must be a positive integer."
+
+    if effective_config_error:
+        budget_exhausted = result.budget_exhausted
+        budget_compliance = "config_error"
+        complete = False
+    elif budget is None or budget.max_turns is None:
+        budget_exhausted = result.budget_exhausted
+        budget_compliance = "exceeded" if budget_exhausted else "unconfigured"
+        complete = result.provider_complete and not budget_exhausted
+    elif result.budget_exhausted:
+        budget_exhausted = True
+        budget_compliance = "exceeded"
+        complete = False
+    elif result.usage is None or result.usage.turns is None:
+        budget_exhausted = False
+        budget_compliance = "unknown"
+        complete = False
+    elif result.usage.turns > budget.max_turns:
+        budget_exhausted = True
+        budget_compliance = "exceeded"
+        complete = False
+    else:
+        budget_exhausted = False
+        budget_compliance = "compliant"
+        complete = result.provider_complete
+
+    usage_line = format_usage(
+        result.usage,
+        None if effective_config_error else budget,
+    )
     diagnostic = result.diagnostic.strip()
 
     if not complete:
-        return _incomplete_report(result, budget, budget_exhausted, usage_line)
+        return _incomplete_report(
+            result,
+            budget,
+            budget_exhausted,
+            usage_line,
+            budget_compliance=budget_compliance,
+            config_error=effective_config_error,
+        )
 
     if not result.report_text.strip():
         return unavailable(
@@ -212,6 +305,7 @@ def evaluate_execution(
             diagnostic=diagnostic,
             budget_exhausted=False,
             provider_complete=True,
+            budget_compliance=budget_compliance,
         )
     body = f"{usage_line}\n\n{result.report_text}" if usage_line else result.report_text
     return AgentReport(
@@ -220,10 +314,11 @@ def evaluate_execution(
         False,
         usage=result.usage,
         budget=budget,
-        coverage="verified",
+        coverage="unknown",
         diagnostic=diagnostic,
         budget_exhausted=False,
         provider_complete=True,
+        budget_compliance=budget_compliance,
     )
 
 
@@ -235,6 +330,7 @@ def unavailable(
     diagnostic: str = "",
     budget_exhausted: bool = False,
     provider_complete: bool | None = None,
+    budget_compliance: str = "unconfigured",
 ) -> AgentReport:
     """Return a report that says there is no report, and why."""
     return AgentReport(
@@ -248,6 +344,7 @@ def unavailable(
         diagnostic=diagnostic,
         budget_exhausted=budget_exhausted,
         provider_complete=provider_complete,
+        budget_compliance=budget_compliance,
     )
 
 
@@ -269,6 +366,7 @@ def for_handoff(report: AgentReport) -> AgentReport:
             diagnostic=report.diagnostic,
             budget_exhausted=report.budget_exhausted,
             provider_complete=report.provider_complete,
+            budget_compliance=report.budget_compliance,
         )
     encoded = report.text.encode("utf-8")
     if len(encoded) <= HANDOFF_BYTES:
@@ -285,20 +383,34 @@ def for_handoff(report: AgentReport) -> AgentReport:
         diagnostic=report.diagnostic,
         budget_exhausted=report.budget_exhausted,
         provider_complete=report.provider_complete,
+        budget_compliance=report.budget_compliance,
     )
 
 
-_DIAGNOSTIC_META_BYTES = 16384
+def _sanitize_meta_text(
+    text: str,
+    secret_patterns: Iterable[tuple[re.Pattern[str], str]] = (),
+    *,
+    limit: int = _DIAGNOSTIC_META_BYTES,
+) -> str:
+    cleaned = text
+    for pattern, label in secret_patterns:
+        cleaned = pattern.sub(f"[REDACTED {label}]", cleaned)
+    cleaned = "".join(
+        ch if (ch >= " " or ch in "\n\t") and ch != "\x7f" else " " for ch in cleaned
+    )
+    encoded = cleaned.encode("utf-8")
+    if len(encoded) <= limit:
+        return cleaned
+    return encoded[:limit].decode("utf-8", "ignore")
 
 
-def _bounded_diagnostic(text: str) -> str:
-    encoded = text.encode("utf-8")
-    if len(encoded) <= _DIAGNOSTIC_META_BYTES:
-        return text
-    return encoded[:_DIAGNOSTIC_META_BYTES].decode("utf-8", "ignore")
-
-
-def write_handoff(report: AgentReport, directory: pathlib.Path) -> None:
+def write_handoff(
+    report: AgentReport,
+    directory: pathlib.Path,
+    *,
+    secret_patterns: Iterable[tuple[re.Pattern[str], str]] = (),
+) -> None:
     """Write ``report`` into ``directory``, created here, its status record last.
 
     Created exclusively and never through a link: a directory that already exists was
@@ -311,12 +423,18 @@ def write_handoff(report: AgentReport, directory: pathlib.Path) -> None:
     interruption between them was read back as a finished, uncut review (a review finding on #353).
     """
     bounded = for_handoff(report)
-    record = f"{bounded.status}\ntruncated\n" if bounded.cut else f"{bounded.status}\n"
+    status_lines = [bounded.status, "schema=2"]
+    if bounded.cut:
+        status_lines.append("truncated")
+    record = "\n".join(status_lines) + "\n"
     meta = {
+        "schema_version": 2,
         "coverage": bounded.coverage,
         "budget_exhausted": bounded.budget_exhausted,
         "provider_complete": bounded.provider_complete,
-        "diagnostic": _bounded_diagnostic(bounded.diagnostic),
+        "budget_compliance": bounded.budget_compliance,
+        "reason": _sanitize_meta_text(bounded.reason, secret_patterns),
+        "diagnostic": _sanitize_meta_text(bounded.diagnostic, secret_patterns),
         "usage": (
             {
                 "turns": bounded.usage.turns,
@@ -336,7 +454,7 @@ def write_handoff(report: AgentReport, directory: pathlib.Path) -> None:
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
     for name, content in (
         ("report.txt", bounded.text),
-        ("meta.json", json.dumps(meta, sort_keys=True) + "\n"),
+        ("meta.json", json.dumps(meta, sort_keys=True, allow_nan=False) + "\n"),
         ("status", record),
     ):
         staged = directory / f".{name}.partial"
@@ -419,13 +537,22 @@ def _parse_usage_dict(raw_usage: object) -> tuple[bool, ExecutionUsage | None]:
     provider_status = raw_usage.get("provider_status")
     if (
         not _is_opt_int(turns)
+        or (turns is not None and turns < 0)
         or not _is_opt_number(cost_usd)
         or (provider_status is not None and not isinstance(provider_status, str))
     ):
         return False, None
+    parsed_cost: float | None = None
+    if cost_usd is not None:
+        try:
+            parsed_cost = float(cost_usd)
+        except OverflowError:
+            return False, None
+        if not math.isfinite(parsed_cost) or parsed_cost < 0:
+            return False, None
     return True, ExecutionUsage(
         turns=turns,
-        cost_usd=float(cost_usd) if cost_usd is not None else None,
+        cost_usd=parsed_cost,
         provider_status=provider_status,
     )
 
@@ -436,9 +563,13 @@ def _parse_budget_dict(raw_budget: object) -> tuple[bool, ExecutionBudget | None
     if not isinstance(raw_budget, dict):
         return False, None
     max_turns = raw_budget.get("max_turns")
-    if not _is_opt_int(max_turns):
+    if not _is_opt_int(max_turns) or (max_turns is not None and max_turns <= 0):
         return False, None
     return True, ExecutionBudget(max_turns=max_turns)
+
+
+def _reject_nonfinite(_constant: str) -> object:
+    raise ValueError("non-finite JSON constant")
 
 
 def _parse_handoff_meta(
@@ -451,29 +582,41 @@ def _parse_handoff_meta(
         str,
         bool,
         bool | None,
+        str,
+        str,
     ]
     | None
 ):
     if meta_raw is None:
-        return "unknown", None, None, "", False, None
+        return "unknown", None, None, "", False, None, "unconfigured", ""
     try:
-        meta = json.loads(meta_raw)
+        meta = json.loads(meta_raw, parse_constant=_reject_nonfinite)
     except ValueError:
         return None
     if not isinstance(meta, dict):
         return None
+    schema_version = meta.get("schema_version")
+    if schema_version is not None and schema_version != 2:
+        return None
     raw_coverage = meta.get("coverage", "unknown")
     raw_diagnostic = meta.get("diagnostic", "")
+    raw_reason = meta.get("reason", "")
     raw_exhausted = meta.get("budget_exhausted", False)
     raw_provider_complete = meta.get("provider_complete")
+    raw_compliance = meta.get("budget_compliance", "unconfigured")
     if (
         not isinstance(raw_coverage, str)
+        or raw_coverage not in COVERAGES
+        or raw_coverage == "verified"
         or not isinstance(raw_diagnostic, str)
+        or not isinstance(raw_reason, str)
         or not isinstance(raw_exhausted, bool)
         or (
             raw_provider_complete is not None
             and not isinstance(raw_provider_complete, bool)
         )
+        or not isinstance(raw_compliance, str)
+        or raw_compliance not in BUDGET_COMPLIANCES
     ):
         return None
     usage_ok, usage = _parse_usage_dict(meta.get("usage"))
@@ -487,7 +630,26 @@ def _parse_handoff_meta(
         raw_diagnostic,
         raw_exhausted,
         raw_provider_complete,
+        raw_compliance,
+        raw_reason,
     )
+
+
+def _has_contradictory_complete_meta(
+    usage: ExecutionUsage | None,
+    budget: ExecutionBudget | None,
+    budget_exhausted: bool,
+    provider_complete: bool | None,
+    budget_compliance: str,
+) -> bool:
+    if budget_exhausted or provider_complete is False:
+        return True
+    if budget_compliance in ("exceeded", "unknown", "config_error"):
+        return True
+    if budget is not None and budget.max_turns is not None:
+        if usage is None or usage.turns is None or usage.turns > budget.max_turns:
+            return True
+    return False
 
 
 def read_handoff(directory: pathlib.Path) -> AgentReport:
@@ -501,33 +663,64 @@ def read_handoff(directory: pathlib.Path) -> AgentReport:
     if files is None:
         return missing
     status, text, meta_raw = files
-    # The status record: its first line, then `truncated` when the writer cut the
-    # report. Anything else is not a record this module writes.
+    # The status record: its first line, then optional `schema=2` and `truncated`.
     lines = [] if status is None else status.split("\n")
+    flags = [line for line in lines[1:] if line]
     if (
         text is None
         or not lines
         or lines[0] not in STATUSES
-        or [line for line in lines[1:] if line] not in ([], ["truncated"])
-        or lines[0] == "unavailable"
+        or any(flag not in ("schema=2", "truncated") for flag in flags)
     ):
         return missing
+    schema_v2 = "schema=2" in flags
+    if schema_v2 and meta_raw is None:
+        return unavailable(
+            "The review finished, but its required handoff metadata is missing."
+        )
     parsed_meta = _parse_handoff_meta(meta_raw)
     if parsed_meta is None:
-        return missing
-    coverage, usage, budget, diagnostic, budget_exhausted, provider_complete = (
-        parsed_meta
-    )
+        return unavailable(
+            "The review finished, but its handoff metadata is invalid or unreadable."
+        )
+    (
+        coverage,
+        usage,
+        budget,
+        diagnostic,
+        budget_exhausted,
+        provider_complete,
+        budget_compliance,
+        reason,
+    ) = parsed_meta
+    if lines[0] == "unavailable":
+        return unavailable(
+            reason or "The review finished, but its report is unavailable.",
+            usage=usage,
+            budget=budget,
+            diagnostic=diagnostic,
+            budget_exhausted=budget_exhausted,
+            provider_complete=provider_complete,
+            budget_compliance=budget_compliance,
+        )
+    if lines[0] == "complete" and meta_raw is not None:
+        if _has_contradictory_complete_meta(
+            usage, budget, budget_exhausted, provider_complete, budget_compliance
+        ):
+            return unavailable(
+                "The review handoff contained contradictory or unverified metadata."
+            )
     return AgentReport(
         lines[0],
         text,
-        "truncated" in lines[1:],
+        "truncated" in flags,
         usage=usage,
         budget=budget,
         coverage=coverage,
         diagnostic=diagnostic,
         budget_exhausted=budget_exhausted,
         provider_complete=provider_complete,
+        budget_compliance=budget_compliance,
     )
 
 
@@ -553,17 +746,18 @@ def neutralise(text: str) -> str:
 
 def is_over_budget_provider_success(report: AgentReport) -> bool:
     """Return whether ``report`` is a provider-declared success rejected by budget."""
-    declared_success = report.provider_complete is True or (
-        report.usage is not None and report.usage.provider_status == "success"
-    )
-    if not declared_success:
+    if report.provider_complete is not True:
         return False
-    return report.budget_exhausted or (
-        report.usage is not None
-        and report.usage.turns is not None
-        and report.budget is not None
-        and report.budget.max_turns is not None
-        and report.usage.turns > report.budget.max_turns
+    return (
+        report.budget_exhausted
+        or report.budget_compliance == "exceeded"
+        or (
+            report.usage is not None
+            and report.usage.turns is not None
+            and report.budget is not None
+            and report.budget.max_turns is not None
+            and report.usage.turns > report.budget.max_turns
+        )
     )
 
 
