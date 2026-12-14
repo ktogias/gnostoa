@@ -779,7 +779,8 @@ def read_handoff(directory: pathlib.Path) -> AgentReport:
         return unavailable(
             "The review handoff contained contradictory or unverified metadata."
         )
-    assert text is not None
+    if text is None:
+        return missing
     return AgentReport(
         report_status,
         text,
