@@ -1,0 +1,163 @@
+{
+ "collector_sha256": "fe65b1988a2df5247d9356fa7ad2f761c7b1024e61148b89970580c62ad970f9",
+ "collector_version": "s689-1",
+ "data_through": "2026-12-14T00:19:57.000Z",
+ "day": "2026-12-14",
+ "dropped": {},
+ "dropped_ids": {},
+ "files": {
+  "telemetry/v1/2026/12/14/config_changes.jsonl": {
+   "bytes": 3074,
+   "records": 6,
+   "sha256": "8b5586f535eefa0544935d9e1bf6b31b6949f6f11b70d82f53715ed41eb3ad15"
+  },
+  "telemetry/v1/2026/12/14/decisions.jsonl": {
+   "bytes": 123371,
+   "records": 244,
+   "sha256": "3699bba1cd0384be88796e7b53b12546cee8caea8b0decbc770dff221442ac1f"
+  },
+  "telemetry/v1/2026/12/14/deliveries.jsonl": {
+   "bytes": 2299,
+   "records": 3,
+   "sha256": "c99eef6bb584812568ddecb85cb8536126464b618ace679a62638d4c5c31ce25"
+  },
+  "telemetry/v1/2026/12/14/delivery.jsonl": {
+   "bytes": 33750,
+   "records": 41,
+   "sha256": "f312eb4a7a60326cfaf9c27eab88c5085e079cc852bb2ef3fa45026de448c9f5"
+  },
+  "telemetry/v1/2026/12/14/evaluations.jsonl": {
+   "bytes": 13876,
+   "records": 17,
+   "sha256": "cc024aaf9a38b06492ae6af63785a537b8b104bc8533ec2009287552c736cb3b"
+  },
+  "telemetry/v1/2026/12/14/quota_readings.jsonl": {
+   "bytes": 2943,
+   "records": 4,
+   "sha256": "5cbf0802e93e3746e853333882c3dc83201eac280198d9657caedfe17f4dd18b"
+  },
+  "telemetry/v1/2026/12/14/snapshots.jsonl": {
+   "bytes": 17903,
+   "records": 8,
+   "sha256": "0e788f674949be6dc23e15482a2bab911fb8b559a9b5ff9010c32f30a9fe6c04"
+  },
+  "telemetry/v1/2026/12/14/turns.jsonl": {
+   "bytes": 4069,
+   "records": 4,
+   "sha256": "cc3b5bae6fde9a6788d4136aed701c9e3b7f1e218a654dfe1f4168f6570da9d0"
+  }
+ },
+ "gate": {
+  "data_files_scanned": 299,
+  "files": 8,
+  "hits": 0,
+  "result": "PASS",
+  "scan_body_sha256": "a635c8a7d4dfe578c180e570997b15857176fa7c9caf1731741df313bc4490da",
+  "scanner_sha256": "00cdd2ed53d0465b6f607fd2736f5a7c608a470a33bedef7471816fb40271f85"
+ },
+ "records": {
+  "config_changes": 6,
+  "decisions": 244,
+  "deliveries": 3,
+  "delivery": 41,
+  "evaluations": 17,
+  "quota_readings": 4,
+  "snapshots": 8,
+  "turns": 4
+ },
+ "report_sha256": "e8251db9c5e34e10ecc5fca394127ee6a6d367d97227b9fa4c60db4de5b085ed",
+ "rollup": {
+  "kinds": {
+   "config_changes": {
+    "INSTALL": 1,
+    "LEDGER_ROW": 5
+   },
+   "decisions": {
+    "AGY_SLOT": 1,
+    "BLOCKER": 1,
+    "CHAIN_END": 1,
+    "CONTINUATION": 2,
+    "CONTINUATION_RETRIED": 1,
+    "CONVERGENCE_ROUTED": 17,
+    "IMPLEMENTER_GATE": 1,
+    "INGRESS_HELD": 10,
+    "INGRESS_RELEASED": 10,
+    "LIVENESS_COMPILED": 1,
+    "OBLIGATION": 3,
+    "OBLIGATION_STALE": 2,
+    "PROFILE_FAILOVER": 2,
+    "PR_INVENTORY_REFRESH": 13,
+    "ROUTER_DISPATCH": 1,
+    "ROUTER_JOB": 11,
+    "ROUTING": 5,
+    "SAFEGUARD": 2,
+    "SCHEDULE_GRANT": 1,
+    "SCHEDULE_GRANT_END": 1,
+    "SIGNAL": 158
+   },
+   "deliveries": {
+    "IMPLEMENTER_TURN": 1,
+    "PEER_RESULT": 1
+   },
+   "delivery": {
+    "DELIVERY_COMMENT": 1,
+    "DELIVERY_ITEM": 1,
+    "DELIVERY_REGISTER": 13,
+    "DELIVERY_ROUTE": 26
+   },
+   "evaluations": {
+    "CONVERGENCE_SLOTS": 1,
+    "ITEM_BUDGET": 1,
+    "MEASURE_ROW": 2,
+    "QUOTA_WEIGHT": 8,
+    "REVIEW_WINDOW": 2,
+    "ROLE_SCORECARD": 2
+   },
+   "flow": {},
+   "quota_readings": {
+    "QUOTA_READING": 4
+   },
+   "snapshots": {
+    "LIMITS": 1,
+    "POLICY": 1,
+    "QUOTA": 1,
+    "ROLE_CONFIG": 4,
+    "RUNTIME": 1
+   },
+   "tool_events": {},
+   "turns": {
+    "TURN": 4
+   }
+  },
+  "roles": {
+   "pao": {
+    "denials": 0,
+    "failed": 1,
+    "failed_tokens": 0,
+    "launched": 0,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 0,
+    "tokens": 0,
+    "tokens_per_useful": null,
+    "turns": 1,
+    "useful": 0
+   },
+   "router": {
+    "denials": 0,
+    "failed": 3,
+    "failed_tokens": 0,
+    "launched": 0,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 0,
+    "tokens": 0,
+    "tokens_per_useful": null,
+    "turns": 3,
+    "useful": 0
+   }
+  }
+ },
+ "schema_version": 1,
+ "total_records": 327
+}
