@@ -88,6 +88,36 @@ class NeutralCoreStructureTests(unittest.TestCase):
             with self.subTest(module=name):
                 self.assertEqual([], COUPLING.findall(_core_source(name)))
 
+    def test_decision_0100_and_guardrails_cover_budget_policy(self) -> None:
+        """Decision 0100 documents budget policy and schema=2 handoff; guardrails own them."""
+        from tools.knowledge_common import load_yaml
+
+        decision = (
+            ROOT
+            / "knowledge"
+            / "decisions"
+            / "0100-separate-the-agent-review-pipeline-into-a-neutral-core-and-adapters.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("evaluate_execution", decision)
+        self.assertIn("schema=2", decision)
+        self.assertIn("immutable-provider-ci-adapters", decision)
+
+        guardrails = load_yaml(ROOT / "policy" / "guardrails.yaml")
+        entry = next(
+            item
+            for item in guardrails["guardrails"]
+            if item["id"] == "immutable-provider-ci-adapters"
+        )
+        for path in (
+            "tools/agent_review_report.py",
+            "tools/agent_review_delivery.py",
+            "tools/agent_review_claude_code.py",
+            ".github/review-context/publish_report.py",
+            ".github/workflows/claude.yml",
+        ):
+            self.assertIn(path, entry["implementation"])
+        self.assertIn("tests/test_agent_review_core.py", entry["tests"])
+
 
 def _codex_like_report(stream: str) -> Any:
     """A test-only second agent adapter: a JSONL event stream, not an envelope.
@@ -1886,7 +1916,9 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
             status_text = (handoff_dir / "status").read_text(encoding="utf-8")
             self.assertIn("schema=2", status_text)
             meta = json.loads((handoff_dir / "meta.json").read_text(encoding="utf-8"))
-            self.assertEqual("token=[REDACTED GITHUB_TOKEN] ", meta["diagnostic"])
+            self.assertEqual(
+                "token=[redacted: GITHUB_TOKEN]\\u0000", meta["diagnostic"]
+            )
 
             loaded = report.read_handoff(handoff_dir)
             self.assertEqual("incomplete", loaded.status)
@@ -1924,6 +1956,10 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
                         "budget_exhausted": True,
                         "provider_complete": True,
                         "budget_compliance": "exceeded",
+                        "reason": "",
+                        "diagnostic": "",
+                        "usage": None,
+                        "budget": None,
                     }
                 ),
                 encoding="utf-8",
@@ -1950,24 +1986,596 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
         self.assertIn("did not\nmeet the configured execution budget", summary)
         self.assertIn("Looks fine.", summary)
 
+    def test_config_error_budget_roundtrips_through_handoff_preserving_diagnostic(
+        self,
+    ) -> None:
+        from tools import agent_review_report as report
+
+        for bad_turns in (0, -1):
+            with self.subTest(max_turns=bad_turns):
+                produced = report.evaluate_execution(
+                    report.ExecutionResult(
+                        provider_complete=True, report_text="Advisory findings."
+                    ),
+                    report.ExecutionBudget(max_turns=bad_turns),
+                )
+                self.assertEqual("incomplete", produced.status)
+                self.assertEqual("config_error", produced.budget_compliance)
+                self.assertIn("Configuration error:", produced.text)
+                with tempfile.TemporaryDirectory() as scratch:
+                    handoff_dir = pathlib.Path(scratch) / "handoff"
+                    report.write_handoff(produced, handoff_dir)
+                    loaded = report.read_handoff(handoff_dir)
+                self.assertEqual("incomplete", loaded.status)
+                self.assertEqual("config_error", loaded.budget_compliance)
+                self.assertEqual(
+                    report.ExecutionBudget(max_turns=bad_turns), loaded.budget
+                )
+                self.assertIn("Configuration error:", loaded.text)
+                self.assertIn("Configuration error:", loaded.diagnostic)
+                self.assertIn("Advisory findings.", loaded.text)
+
+        # Complete reports still reject invalid configured budgets.
+        with tempfile.TemporaryDirectory() as scratch:
+            bad_complete = pathlib.Path(scratch) / "bad_complete"
+            bad_complete.mkdir()
+            (bad_complete / "report.txt").write_text("ok", encoding="utf-8")
+            (bad_complete / "status").write_text(
+                "complete\nschema=2\n", encoding="utf-8"
+            )
+            (bad_complete / "meta.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "coverage": "unknown",
+                        "budget_exhausted": False,
+                        "provider_complete": True,
+                        "budget_compliance": "compliant",
+                        "reason": "",
+                        "diagnostic": "",
+                        "usage": {
+                            "turns": 0,
+                            "cost_usd": None,
+                            "provider_status": None,
+                        },
+                        "budget": {"max_turns": 0},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual("unavailable", report.read_handoff(bad_complete).status)
+
+    def test_write_handoff_and_render_summary_redact_diagnostic_and_provider_status(
+        self,
+    ) -> None:
+        from tools import agent_review_report as report
+
+        token = "ghp_" + "A" * 36
+        secret_pattern = (re.compile(r"ghp_[A-Za-z0-9_]{36,}"), "GitHub token")
+        # Place the secret right across the truncation boundary so pre-truncation redaction is exercised.
+        long_diag = ("x" * (report.HANDOFF_BYTES - 10)) + f" leak={token}"
+        result = report.ExecutionResult(
+            provider_complete=False,
+            partial_text="Partial note",
+            diagnostic=f"secret={token}",
+            usage=report.ExecutionUsage(
+                turns=3, cost_usd=0.1, provider_status=f"err:{token}"
+            ),
+        )
+        produced = report.evaluate_execution(
+            result, report.ExecutionBudget(max_turns=10)
+        )
+        with tempfile.TemporaryDirectory() as scratch:
+            handoff_dir = pathlib.Path(scratch) / "handoff"
+            report.write_handoff(
+                produced, handoff_dir, secret_patterns=(secret_pattern,)
+            )
+            raw_text = (handoff_dir / "report.txt").read_text(encoding="utf-8")
+            raw_meta = (handoff_dir / "meta.json").read_text(encoding="utf-8")
+            self.assertNotIn(token, raw_text)
+            self.assertNotIn(token, raw_meta)
+            meta = json.loads(raw_meta)
+            self.assertIn("[redacted: GitHub token]", meta["diagnostic"])
+            self.assertIn("[redacted: GitHub token]", meta["usage"]["provider_status"])
+
+        summary = report.render_summary(
+            produced, reviewer="Claude", secret_patterns=(secret_pattern,)
+        )
+        self.assertNotIn(token, summary)
+        self.assertIn("[redacted: GitHub token]", summary)
+
+        # Also check pre-truncation redaction on text crossing REPORT_BYTES/HANDOFF_BYTES.
+        cut_report = report.AgentReport("incomplete", long_diag, False)
+        with tempfile.TemporaryDirectory() as scratch:
+            handoff_dir = pathlib.Path(scratch) / "cut"
+            report.write_handoff(
+                cut_report, handoff_dir, secret_patterns=(secret_pattern,)
+            )
+            self.assertNotIn(
+                token[:15], (handoff_dir / "report.txt").read_text(encoding="utf-8")
+            )
+
+    def test_write_handoff_reuses_widened_redaction_and_materializes_iterator_patterns(
+        self,
+    ) -> None:
+        from tools import agent_review_delivery as delivery
+        from tools import agent_review_report as report
+
+        self.assertIs(delivery._redacted, report._redacted)
+        split_token = "ghp_" + "B" * 10 + "\u200b" + "B" * 26
+        secret_pattern = (re.compile(r"ghp_[A-Za-z0-9_]{36,}"), "GitHub token")
+        produced = report.AgentReport(
+            "incomplete",
+            "ok",
+            False,
+            reason="",
+            diagnostic=f"token={split_token}",
+        )
+        with tempfile.TemporaryDirectory() as scratch:
+            handoff_dir = pathlib.Path(scratch) / "handoff"
+            report.write_handoff(
+                produced,
+                handoff_dir,
+                secret_patterns=iter((secret_pattern,)),
+            )
+            meta = json.loads((handoff_dir / "meta.json").read_text(encoding="utf-8"))
+        self.assertEqual("token=[redacted: GitHub token]", meta["diagnostic"])
+
+    def test_evaluate_execution_rejects_invalid_turns_and_nonfinite_cost(self) -> None:
+        from tools import agent_review_report as report
+
+        budget = report.ExecutionBudget(max_turns=10)
+        invalid_usages: list[tuple[str, Any]] = [
+            ("negative turns", report.ExecutionUsage(turns=-1)),
+            ("negative turns -2", report.ExecutionUsage(turns=-2)),
+            ("bool turns", report.ExecutionUsage(turns=True)),
+            ("float turns", report.ExecutionUsage(turns=2.5)),  # type: ignore[arg-type]
+            ("nan cost", report.ExecutionUsage(turns=2, cost_usd=float("nan"))),
+            ("inf cost", report.ExecutionUsage(turns=2, cost_usd=float("inf"))),
+            ("negative cost", report.ExecutionUsage(turns=2, cost_usd=-0.5)),
+            ("bool cost", report.ExecutionUsage(turns=2, cost_usd=True)),
+        ]
+        for label, usage in invalid_usages:
+            with self.subTest(case=label):
+                evaluated = report.evaluate_execution(
+                    report.ExecutionResult(
+                        provider_complete=True, report_text="ok", usage=usage
+                    ),
+                    budget,
+                )
+                self.assertEqual("incomplete", evaluated.status)
+                self.assertNotEqual("compliant", evaluated.budget_compliance)
+                with tempfile.TemporaryDirectory() as scratch:
+                    handoff_dir = pathlib.Path(scratch) / "handoff"
+                    report.write_handoff(evaluated, handoff_dir)
+                    loaded = report.read_handoff(handoff_dir)
+                self.assertEqual("incomplete", loaded.status)
+
+    def test_handoff_rejects_missing_schema_version_or_required_fields(self) -> None:
+        from tools import agent_review_report as report
+
+        base_meta: dict[str, Any] = {
+            "schema_version": 2,
+            "coverage": "unknown",
+            "budget_exhausted": False,
+            "provider_complete": True,
+            "budget_compliance": "unconfigured",
+            "reason": "",
+            "diagnostic": "",
+            "usage": None,
+            "budget": None,
+        }
+        with tempfile.TemporaryDirectory() as scratch:
+            root = pathlib.Path(scratch)
+            for name, status_text, meta_payload in (
+                ("empty_meta", "complete\nschema=2\n", {}),
+                (
+                    "missing_schema_version",
+                    "complete\nschema=2\n",
+                    {k: v for k, v in base_meta.items() if k != "schema_version"},
+                ),
+                (
+                    "missing_provider_complete",
+                    "complete\nschema=2\n",
+                    {k: v for k, v in base_meta.items() if k != "provider_complete"},
+                ),
+                (
+                    "missing_budget_compliance",
+                    "complete\nschema=2\n",
+                    {k: v for k, v in base_meta.items() if k != "budget_compliance"},
+                ),
+                ("legacy_with_stray_meta", "complete\n", base_meta),
+            ):
+                with self.subTest(case=name):
+                    target = root / name
+                    target.mkdir()
+                    (target / "report.txt").write_text("ok", encoding="utf-8")
+                    (target / "status").write_text(status_text, encoding="utf-8")
+                    (target / "meta.json").write_text(
+                        json.dumps(meta_payload), encoding="utf-8"
+                    )
+                    self.assertEqual("unavailable", report.read_handoff(target).status)
+
+            # Genuine legacy handoff without meta.json remains valid.
+            legacy = root / "genuine_legacy"
+            legacy.mkdir()
+            (legacy / "report.txt").write_text("ok", encoding="utf-8")
+            (legacy / "status").write_text("complete\n", encoding="utf-8")
+            self.assertEqual("complete", report.read_handoff(legacy).status)
+
+    def test_handoff_rejects_contradictory_compliance_and_budget_combinations(
+        self,
+    ) -> None:
+        from tools import agent_review_report as report
+
+        with tempfile.TemporaryDirectory() as scratch:
+            root = pathlib.Path(scratch)
+            cases = (
+                (
+                    "compliant_without_budget_or_usage",
+                    {
+                        "schema_version": 2,
+                        "coverage": "unknown",
+                        "budget_exhausted": False,
+                        "provider_complete": True,
+                        "budget_compliance": "compliant",
+                        "reason": "",
+                        "diagnostic": "",
+                        "usage": None,
+                        "budget": None,
+                    },
+                ),
+                (
+                    "unconfigured_with_budget",
+                    {
+                        "schema_version": 2,
+                        "coverage": "unknown",
+                        "budget_exhausted": False,
+                        "provider_complete": True,
+                        "budget_compliance": "unconfigured",
+                        "reason": "",
+                        "diagnostic": "",
+                        "usage": {
+                            "turns": 4,
+                            "cost_usd": None,
+                            "provider_status": None,
+                        },
+                        "budget": {"max_turns": 10},
+                    },
+                ),
+            )
+            for name, meta_payload in cases:
+                with self.subTest(case=name):
+                    target = root / name
+                    target.mkdir()
+                    (target / "report.txt").write_text("ok", encoding="utf-8")
+                    (target / "status").write_text(
+                        "complete\nschema=2\n", encoding="utf-8"
+                    )
+                    (target / "meta.json").write_text(
+                        json.dumps(meta_payload), encoding="utf-8"
+                    )
+                    loaded = report.read_handoff(target)
+                    self.assertEqual("unavailable", loaded.status)
+
+    def test_handoff_handles_deeply_nested_meta_json_as_unavailable(self) -> None:
+        from tools import agent_review_report as report
+
+        with tempfile.TemporaryDirectory() as scratch:
+            target = pathlib.Path(scratch) / "nested"
+            target.mkdir()
+            (target / "report.txt").write_text("ok", encoding="utf-8")
+            (target / "status").write_text("complete\nschema=2\n", encoding="utf-8")
+            (target / "meta.json").write_text("[" * 1500 + "]" * 1500, encoding="utf-8")
+            loaded = report.read_handoff(target)
+            self.assertEqual("unavailable", loaded.status)
+
+    def test_write_handoff_bounds_provider_status_within_read_limit(self) -> None:
+        from tools import agent_review_report as report
+
+        with tempfile.TemporaryDirectory() as scratch:
+            handoff_dir = pathlib.Path(scratch) / "handoff"
+            original = report.AgentReport(
+                "complete",
+                "Looks fine.",
+                False,
+                usage=report.ExecutionUsage(
+                    turns=2, provider_status="s" * (300 * 1024)
+                ),
+                budget=report.ExecutionBudget(max_turns=10),
+                provider_complete=True,
+                budget_compliance="compliant",
+            )
+            report.write_handoff(original, handoff_dir)
+            self.assertLessEqual(
+                (handoff_dir / "meta.json").stat().st_size, report._HANDOFF_READ_BYTES
+            )
+            loaded = report.read_handoff(handoff_dir)
+            self.assertEqual("complete", loaded.status)
+            self.assertIsNotNone(loaded.usage)
+
     def test_render_summary_distinguishes_unknown_and_config_error_provider_success(
         self,
     ) -> None:
         from tools import agent_review_report as report
 
-        for compliance in ("unknown", "config_error"):
-            incomplete_report = report.AgentReport(
-                "incomplete",
-                "Looks fine.",
-                False,
-                provider_complete=True,
-                budget_compliance=compliance,
+        for compliance, expected_phrase in (
+            ("unknown", "budget compliance is\nunknown"),
+            ("config_error", "execution budget\nconfiguration is invalid"),
+        ):
+            with self.subTest(budget_compliance=compliance):
+                summary = report.render_summary(
+                    report.AgentReport(
+                        "incomplete",
+                        "ok",
+                        False,
+                        provider_complete=True,
+                        budget_compliance=compliance,
+                    ),
+                    reviewer="Claude",
+                )
+                self.assertTrue(summary.startswith("## Review incomplete\n"))
+                self.assertNotIn("ended without a successful", summary)
+                self.assertIn("declared a successful result", summary)
+                self.assertIn(expected_phrase, summary)
+
+    def test_handoff_rejects_untrusted_verified_coverage_claim(self) -> None:
+        """Owner criteria require rejecting untrusted coverage='verified' without scope proof."""
+        from tools import agent_review_report as report
+
+        with tempfile.TemporaryDirectory() as scratch:
+            target = pathlib.Path(scratch) / "verified"
+            target.mkdir()
+            (target / "report.txt").write_text("ok", encoding="utf-8")
+            (target / "status").write_text("complete\nschema=2\n", encoding="utf-8")
+            (target / "meta.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "coverage": "verified",
+                        "budget_exhausted": False,
+                        "provider_complete": True,
+                        "budget_compliance": "unconfigured",
+                        "reason": "",
+                        "diagnostic": "",
+                        "usage": None,
+                        "budget": None,
+                    }
+                ),
+                encoding="utf-8",
             )
-            summary = report.render_summary(incomplete_report, reviewer="Claude")
-            self.assertTrue(summary.startswith("## Review incomplete\n"))
-            self.assertNotIn("ended without a successful", summary)
-            self.assertIn("budget compliance\ncould not be verified", summary)
-            self.assertIn("Looks fine.", summary)
+            self.assertEqual("unavailable", report.read_handoff(target).status)
+
+    def test_empty_output_under_configured_budget_with_missing_usage_is_incomplete(
+        self,
+    ) -> None:
+        from tools import agent_review_report as report
+
+        evaluated = report.evaluate_execution(
+            report.ExecutionResult(provider_complete=False),
+            report.ExecutionBudget(max_turns=10),
+        )
+        self.assertEqual("incomplete", evaluated.status)
+        self.assertEqual("unknown", evaluated.budget_compliance)
+        self.assertIn("configured_turns=10", evaluated.text)
+        self.assertIn("Coverage: unknown/unverified", evaluated.text)
+
+    def test_read_handoff_and_render_summary_never_render_untrusted_reason_unfenced(
+        self,
+    ) -> None:
+        from tools import agent_review_report as report
+
+        payload = "![](https://attacker.example/x.png) `@user`"
+        with tempfile.TemporaryDirectory() as scratch:
+            target = pathlib.Path(scratch) / "unavail"
+            target.mkdir()
+            (target / "report.txt").write_text("", encoding="utf-8")
+            (target / "status").write_text("unavailable\nschema=2\n", encoding="utf-8")
+            (target / "meta.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "coverage": "unknown",
+                        "budget_exhausted": False,
+                        "provider_complete": False,
+                        "budget_compliance": "unconfigured",
+                        "reason": payload,
+                        "diagnostic": "",
+                        "usage": None,
+                        "budget": None,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            loaded = report.read_handoff(target)
+        self.assertEqual("unavailable", loaded.status)
+        self.assertNotIn("attacker.example", loaded.reason)
+        self.assertIn(loaded.reason, report._STATIC_UNAVAILABLE_REASONS)
+
+        rendered_from_handoff = report.render_summary(loaded, reviewer="Claude")
+        self.assertNotIn("attacker.example", rendered_from_handoff)
+        self.assertNotIn("@user", rendered_from_handoff)
+
+        direct = report.render_summary(report.unavailable(payload), reviewer="Claude")
+        self.assertIn("```text\n" + payload + "\n```", direct)
+
+    def test_unavailable_meta_reason_uses_closed_allowlist_and_fenced_fallback(
+        self,
+    ) -> None:
+        from tools import agent_review_report as report
+
+        arbitrary = "Arbitrary untrusted reason " + ("x" * 2048)
+        with tempfile.TemporaryDirectory() as scratch:
+            target = pathlib.Path(scratch) / "unavail"
+            target.mkdir()
+            (target / "report.txt").write_text("", encoding="utf-8")
+            (target / "status").write_text("unavailable\nschema=2\n", encoding="utf-8")
+            (target / "meta.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "coverage": "unknown",
+                        "budget_exhausted": False,
+                        "provider_complete": False,
+                        "budget_compliance": "unconfigured",
+                        "reason": arbitrary,
+                        "diagnostic": "",
+                        "usage": None,
+                        "budget": None,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            loaded = report.read_handoff(target)
+        self.assertIn(loaded.reason, report._STATIC_UNAVAILABLE_REASONS)
+        direct = report.render_summary(report.unavailable(arbitrary), reviewer="Claude")
+        self.assertIn("```text\n", direct)
+        self.assertIn(arbitrary, direct)
+
+    def test_validate_handoff_meta_fields_returns_named_record_preserving_reason_and_diagnostic(
+        self,
+    ) -> None:
+        from tools import agent_review_report as report
+
+        meta: dict[str, Any] = {
+            "schema_version": 2,
+            "coverage": "unknown",
+            "budget_exhausted": False,
+            "provider_complete": False,
+            "budget_compliance": "unconfigured",
+            "reason": "The reviewer produced no final text.",
+            "diagnostic": "distinct diagnostic text",
+            "usage": None,
+            "budget": None,
+        }
+        fields = report._validate_handoff_meta_fields(meta)
+        self.assertIsNotNone(fields)
+        assert fields is not None
+        self.assertEqual("The reviewer produced no final text.", fields.reason)
+        self.assertEqual("distinct diagnostic text", fields.diagnostic)
+        with tempfile.TemporaryDirectory() as scratch:
+            handoff_dir = pathlib.Path(scratch) / "handoff"
+            report.write_handoff(
+                report.unavailable(
+                    "The reviewer produced no final text.",
+                    diagnostic="distinct diagnostic text",
+                    provider_complete=False,
+                ),
+                handoff_dir,
+            )
+            loaded = report.read_handoff(handoff_dir)
+        self.assertEqual("The reviewer produced no final text.", loaded.reason)
+        self.assertEqual("distinct diagnostic text", loaded.diagnostic)
+
+    def test_single_budget_exceeded_check_without_dead_helper(self) -> None:
+        from tools import agent_review_report as report
+
+        self.assertFalse(hasattr(report, "_exceeded_budget"))
+        by_turns = report.evaluate_execution(
+            report.ExecutionResult(
+                provider_complete=True,
+                report_text="done",
+                usage=report.ExecutionUsage(turns=11),
+            ),
+            report.ExecutionBudget(max_turns=10),
+        )
+        self.assertTrue(by_turns.budget_exhausted)
+        self.assertEqual("exceeded", by_turns.budget_compliance)
+        by_flag = report.evaluate_execution(
+            report.ExecutionResult(
+                provider_complete=False,
+                partial_text="partial",
+                budget_exhausted=True,
+            ),
+            report.ExecutionBudget(max_turns=10),
+        )
+        self.assertTrue(by_flag.budget_exhausted)
+        self.assertEqual("exceeded", by_flag.budget_compliance)
+
+    def test_incomplete_compliant_run_includes_unknown_coverage_note(self) -> None:
+        from tools import agent_review_report as report
+
+        evaluated = report.evaluate_execution(
+            report.ExecutionResult(
+                provider_complete=False,
+                report_text="partial",
+                usage=report.ExecutionUsage(turns=3),
+            ),
+            report.ExecutionBudget(max_turns=10),
+        )
+        self.assertEqual("incomplete", evaluated.status)
+        self.assertEqual("compliant", evaluated.budget_compliance)
+        self.assertIn("Coverage: unknown/unverified", evaluated.text)
+        self.assertIn("ended without provider completion", evaluated.text)
+
+    def test_write_handoff_handles_nonfinite_cost_without_crashing(self) -> None:
+        from tools import agent_review_report as report
+
+        for bad_cost in (float("nan"), float("inf")):
+            with self.subTest(cost_usd=bad_cost):
+                with tempfile.TemporaryDirectory() as scratch:
+                    handoff_dir = pathlib.Path(scratch) / "handoff"
+                    report.write_handoff(
+                        report.AgentReport(
+                            "incomplete",
+                            "ok",
+                            False,
+                            usage=report.ExecutionUsage(turns=2, cost_usd=bad_cost),
+                            provider_complete=False,
+                        ),
+                        handoff_dir,
+                    )
+                    meta = json.loads(
+                        (handoff_dir / "meta.json").read_text(encoding="utf-8")
+                    )
+                    self.assertIsNone(meta["usage"]["cost_usd"])
+                    loaded = report.read_handoff(handoff_dir)
+                self.assertEqual("incomplete", loaded.status)
+
+    def test_second_synthetic_provider_drives_neutral_budget_policy_and_handoff(
+        self,
+    ) -> None:
+        """A second synthetic adapter with distinct vocabulary drives neutral evaluation."""
+        from tools import agent_review_report as report
+
+        def synthetic_adapter(payload: dict[str, Any]) -> report.ExecutionResult:
+            return report.ExecutionResult(
+                provider_complete=(payload.get("outcome") == "done"),
+                report_text=str(payload.get("summary", "")),
+                partial_text=str(payload.get("draft_notes", "")),
+                diagnostic=str(payload.get("stop_reason", "")),
+                usage=report.ExecutionUsage(
+                    turns=payload.get("steps"),
+                    cost_usd=payload.get("spend"),
+                    provider_status=payload.get("native_state"),
+                ),
+                budget_exhausted=(payload.get("native_state") == "step_limit_hit"),
+            )
+
+        over_budget = report.evaluate_execution(
+            synthetic_adapter(
+                {
+                    "outcome": "done",
+                    "summary": "No issues.",
+                    "draft_notes": "Found auth gap in handler.",
+                    "steps": 15,
+                    "native_state": "done",
+                }
+            ),
+            report.ExecutionBudget(max_turns=10),
+        )
+        self.assertEqual("incomplete", over_budget.status)
+        self.assertEqual("exceeded", over_budget.budget_compliance)
+        self.assertEqual("unknown", over_budget.coverage)
+        self.assertIn("Earlier assistant evidence (unverified):", over_budget.text)
+        summary = report.render_summary(over_budget, reviewer="SyntheticAgent")
+        self.assertIn("did not\nmeet the configured execution budget", summary)
+        with tempfile.TemporaryDirectory() as scratch:
+            handoff_dir = pathlib.Path(scratch) / "handoff"
+            report.write_handoff(over_budget, handoff_dir)
+            loaded = report.read_handoff(handoff_dir)
+        self.assertEqual("incomplete", loaded.status)
+        self.assertEqual("exceeded", loaded.budget_compliance)
 
 
 if __name__ == "__main__":

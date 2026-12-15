@@ -292,3 +292,37 @@ spent and nonpositive refusals and consumes the shared predicate instead of infe
 the bound from a different clock observation. Baseline-pinned compatibility, one-clock
 and no-clock controls, and discriminating consumer and owner falsifiers verify the
 refinement.
+
+## Addendum — execution budget evaluation and schema=2 handoff (#540)
+
+Execution budget enforcement and structured handoff validation follow the same neutral
+boundary in `tools/agent_review_report.py`:
+
+- **Normalized execution policy (`evaluate_execution`).** Adapters translate native
+  execution streams into `ExecutionResult(provider_complete, report_text, partial_text,
+  diagnostic, usage, budget_exhausted)` via a single extraction authority
+  (`extract_execution` and `read_execution` in `tools/agent_review_claude_code.py`),
+  preserving earlier assistant evidence alongside terminal diagnostics before policy
+  evaluation. `evaluate_execution` validates non-boolean non-negative integer turn
+  counts, finite non-negative costs, and positive `ExecutionBudget.max_turns`, keeping
+  provider completion, `budget_compliance` (`compliant`, `exceeded`, `unknown`,
+  `unconfigured`, `config_error`), report availability, and `coverage` (`unknown` or
+  `unverified` without independent scope proof) distinct. Malformed or non-positive
+  configured budgets yield `incomplete` with `budget_compliance="config_error"` rather
+  than disabling budget checks.
+- **Shared redaction and schema=2 handoff (`write_handoff`, `read_handoff`).**
+  `tools/agent_review_report.py` owns `SecretPattern`, `GENERIC_SECRET_PATTERNS`, and
+  the invisible-aware `_redacted`/`_escaped` matcher imported by
+  `tools/agent_review_delivery.py` without circular imports. `write_handoff`
+  materializes `secret_patterns` once and redacts `report.text`, `reason`, `diagnostic`,
+  and bounded `usage.provider_status` before truncation; `.github/review-context/publish_report.py`
+  wires `--max-turns 40` from `.github/workflows/claude.yml` and passes
+  `github.SECRET_PATTERNS + claude.SECRET_PATTERNS` to both `render_summary` and
+  `write_handoff`. `read_handoff` requires `schema_version == 2` and all schema=2 keys
+  when `status` carries `schema=2`, rejects stray `meta.json` on legacy records,
+  catches `RecursionError`, enforces compliance/budget consistency while preserving
+  `config_error` round-trips, rejects untrusted `coverage="verified"` claims, maps
+  unavailable handoff reasons to a closed allowlist of static notices, and fences any
+  non-allowlisted unavailable reason through `neutralise` in `render_summary`.
+- **Guardrail coverage.** `policy/guardrails.yaml` (`immutable-provider-ci-adapters`)
+  already owns all modified pipeline modules, workflows, and verification suites.

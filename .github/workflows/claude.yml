@@ -327,6 +327,7 @@ jobs:
             exit 0
           fi
           python3 .github/review-context/publish_report.py \
+            --max-turns 40 \
             "${EXECUTION_FILE}" "${GITHUB_STEP_SUMMARY}" \
             "${RUNNER_TEMP}/claude-review-report"
 

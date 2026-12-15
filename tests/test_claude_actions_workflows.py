@@ -11612,6 +11612,249 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
             self.assertIn(path, entry["implementation"])
         self.assertIn("tests/test_claude_actions_workflows.py", entry["tests"])
 
+    def test_publish_report_redacts_secrets_in_handoff_meta(self) -> None:
+        """publish_report redacts GitHub, Anthropic, and generic tokens in summary and meta.json."""
+        from tools import agent_review_delivery as delivery
+        from tools import agent_review_report as report
+
+        self.assertIs(delivery._redacted, report._redacted)
+        publisher = _load_script(PUBLISHER)
+        gh_probe = "ghp_" + "A" * 36
+        gh_split = "ghp_" + "A" * 10 + "\u200b" + "A" * 26
+        ant_probe = "sk-ant-" + "B" * 24
+        ant_split = "sk-ant-" + "B" * 8 + "\u200b" + "B" * 16
+        turns = [
+            {
+                "type": "assistant",
+                "message": {"content": [{"type": "text", "text": f"Found {gh_split}"}]},
+            },
+            {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": True,
+                "num_turns": 3,
+                "result": f"Diagnostic {ant_split}",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as scratch:
+            root = pathlib.Path(scratch)
+            execution = root / "execution.json"
+            execution.write_text(json.dumps(turns), encoding="utf-8")
+            summary = root / "summary.md"
+            handoff = root / "handoff"
+            previous = os.environ.get("RUNNER_TEMP")
+            os.environ["RUNNER_TEMP"] = scratch
+            try:
+                rc = publisher.main(
+                    [
+                        "publish_report.py",
+                        "--max-turns",
+                        "40",
+                        str(execution),
+                        str(summary),
+                        str(handoff),
+                    ]
+                )
+            finally:
+                if previous is None:
+                    os.environ.pop("RUNNER_TEMP", None)
+                else:
+                    os.environ["RUNNER_TEMP"] = previous
+            self.assertEqual(0, rc)
+            summary_text = summary.read_text(encoding="utf-8")
+            report_text = (handoff / "report.txt").read_text(encoding="utf-8")
+            meta_text = (handoff / "meta.json").read_text(encoding="utf-8")
+            meta = json.loads(meta_text)
+        for content in (summary_text, report_text, meta_text):
+            self.assertNotIn(gh_probe, content)
+            self.assertNotIn(ant_probe, content)
+            self.assertNotIn("A" * 20, content)
+            self.assertNotIn("B" * 14, content)
+        self.assertIn("[redacted: Anthropic key]", meta["diagnostic"])
+        self.assertIn("[redacted: GitHub token]", report_text)
+
+    def test_publish_report_wires_claude_turns_and_workflow_budget_through_evaluate_execution(
+        self,
+    ) -> None:
+        """claude.yml passes --max-turns 40 to publish_report.py, which enforces budget and preserves evidence."""
+        workflow = load_yaml(MENTION_WORKFLOW)
+        publish_step = _named_step(workflow, "Publish the review report")
+        run_script = str(publish_step["run"])
+        self.assertIn("--max-turns 40", run_script)
+
+        publisher = _load_script(PUBLISHER)
+        poster = _load_script(POSTER)
+        # Historical over-budget provider success with earlier assistant finding and nonblank/blank result.
+        for label, result_text in (
+            ("nonblank result", "All clear."),
+            ("blank result", ""),
+        ):
+            with self.subTest(case=label):
+                turns = [
+                    {
+                        "type": "assistant",
+                        "message": {
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": "Found a critical authorization bug.",
+                                }
+                            ]
+                        },
+                    },
+                    {
+                        "type": "assistant",
+                        "message": {
+                            "content": [{"type": "text", "text": "Done reviewing."}]
+                        },
+                    },
+                    {
+                        "type": "result",
+                        "subtype": "success",
+                        "is_error": False,
+                        "num_turns": 45,
+                        "total_cost_usd": 0.5561,
+                        "result": result_text,
+                    },
+                ]
+                with tempfile.TemporaryDirectory() as scratch:
+                    root = pathlib.Path(scratch)
+                    execution = root / "execution.json"
+                    execution.write_text(json.dumps(turns), encoding="utf-8")
+                    summary = root / "summary.md"
+                    handoff = root / "handoff"
+                    previous = os.environ.get("RUNNER_TEMP")
+                    os.environ["RUNNER_TEMP"] = scratch
+                    try:
+                        rc = publisher.main(
+                            [
+                                "publish_report.py",
+                                "--max-turns",
+                                "40",
+                                str(execution),
+                                str(summary),
+                                str(handoff),
+                            ]
+                        )
+                    finally:
+                        if previous is None:
+                            os.environ.pop("RUNNER_TEMP", None)
+                        else:
+                            os.environ["RUNNER_TEMP"] = previous
+                    self.assertEqual(0, rc)
+                    summary_text = summary.read_text(encoding="utf-8")
+                    loaded = report_core.read_handoff(handoff)
+                    kind, posted_text, cut = poster.read_handoff(handoff)
+                self.assertEqual("incomplete", loaded.status)
+                self.assertEqual("exceeded", loaded.budget_compliance)
+                self.assertTrue(loaded.budget_exhausted)
+                self.assertTrue(loaded.provider_complete)
+                self.assertEqual("unknown", loaded.coverage)
+                self.assertEqual(45, loaded.usage.turns if loaded.usage else None)
+                self.assertEqual(40, loaded.budget.max_turns if loaded.budget else None)
+                self.assertIn("turns=45/40", summary_text)
+                self.assertIn(
+                    "did not\nmeet the configured execution budget", summary_text
+                )
+                self.assertIn("Found a critical authorization bug.", summary_text)
+                self.assertIn("Found a critical authorization bug.", posted_text)
+                self.assertEqual("incomplete", kind)
+                self.assertFalse(cut)
+
+        # error_max_turns with both earlier assistant evidence and terminal diagnostic preserves both.
+        error_turns = [
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {"type": "text", "text": "Found a critical authorization bug."}
+                    ]
+                },
+            },
+            {
+                "type": "result",
+                "subtype": "error_max_turns",
+                "num_turns": 40,
+                "is_error": True,
+                "result": "Maximum turns exceeded.",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as scratch:
+            root = pathlib.Path(scratch)
+            execution = root / "execution.json"
+            execution.write_text(json.dumps(error_turns), encoding="utf-8")
+            summary = root / "summary.md"
+            handoff = root / "handoff"
+            previous = os.environ.get("RUNNER_TEMP")
+            os.environ["RUNNER_TEMP"] = scratch
+            try:
+                self.assertEqual(
+                    0,
+                    publisher.main(
+                        [
+                            "publish_report.py",
+                            "--max-turns",
+                            "40",
+                            str(execution),
+                            str(summary),
+                            str(handoff),
+                        ]
+                    ),
+                )
+            finally:
+                if previous is None:
+                    os.environ.pop("RUNNER_TEMP", None)
+                else:
+                    os.environ["RUNNER_TEMP"] = previous
+            loaded_err = report_core.read_handoff(handoff)
+        self.assertEqual("incomplete", loaded_err.status)
+        self.assertIn("Terminal diagnostic: Maximum turns exceeded.", loaded_err.text)
+        self.assertIn("Found a critical authorization bug.", loaded_err.text)
+
+        # Invalid --max-turns yields config_error incomplete rather than disabling budget checks.
+        in_budget_turns = [
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 5,
+                "result": "Looks good.",
+            }
+        ]
+        with tempfile.TemporaryDirectory() as scratch:
+            root = pathlib.Path(scratch)
+            execution = root / "execution.json"
+            execution.write_text(json.dumps(in_budget_turns), encoding="utf-8")
+            summary = root / "summary.md"
+            handoff = root / "handoff"
+            previous = os.environ.get("RUNNER_TEMP")
+            os.environ["RUNNER_TEMP"] = scratch
+            try:
+                self.assertEqual(
+                    0,
+                    publisher.main(
+                        [
+                            "publish_report.py",
+                            "--max-turns",
+                            "0",
+                            str(execution),
+                            str(summary),
+                            str(handoff),
+                        ]
+                    ),
+                )
+            finally:
+                if previous is None:
+                    os.environ.pop("RUNNER_TEMP", None)
+                else:
+                    os.environ["RUNNER_TEMP"] = previous
+            loaded_cfg = report_core.read_handoff(handoff)
+            cfg_summary = summary.read_text(encoding="utf-8")
+        self.assertEqual("incomplete", loaded_cfg.status)
+        self.assertEqual("config_error", loaded_cfg.budget_compliance)
+        self.assertIn("Configuration error:", cfg_summary)
+        self.assertIn("Looks good.", cfg_summary)
+
 
 if __name__ == "__main__":
     unittest.main()
