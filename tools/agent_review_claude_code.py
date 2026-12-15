@@ -74,26 +74,6 @@ def run_succeeded(turns: list[Any]) -> bool:
     return only.get("is_error") is False and only.get("subtype") == "success"
 
 
-_INVALID_COST_DIAGNOSTIC = "Execution output had invalid cost_usd."
-
-
-def _parse_cost_usd(only: dict[str, Any]) -> tuple[float | None, str | None]:
-    raw_cost = only.get("total_cost_usd")
-    if raw_cost is None:
-        raw_cost = only.get("cost_usd")
-    if raw_cost is None:
-        return None, None
-    if not isinstance(raw_cost, (int, float)) or isinstance(raw_cost, bool):
-        return None, _INVALID_COST_DIAGNOSTIC
-    try:
-        parsed_cost = float(raw_cost)
-    except OverflowError:
-        return None, _INVALID_COST_DIAGNOSTIC
-    if math.isfinite(parsed_cost) and parsed_cost >= 0:
-        return parsed_cost, None
-    return None, _INVALID_COST_DIAGNOSTIC
-
-
 def _extract_usage(
     only: dict[str, Any] | None,
 ) -> tuple[ExecutionUsage | None, str]:
@@ -111,9 +91,23 @@ def _extract_usage(
         else:
             diag_parts.append("Execution output had invalid num_turns.")
 
-    cost_usd, cost_diag = _parse_cost_usd(only)
-    if cost_diag is not None:
-        diag_parts.append(cost_diag)
+    raw_cost = only.get("total_cost_usd")
+    if raw_cost is None:
+        raw_cost = only.get("cost_usd")
+    cost_usd: float | None = None
+    if raw_cost is not None:
+        if isinstance(raw_cost, (int, float)) and not isinstance(raw_cost, bool):
+            try:
+                parsed_cost = float(raw_cost)
+            except OverflowError:
+                diag_parts.append("Execution output had invalid cost_usd.")
+            else:
+                if math.isfinite(parsed_cost) and parsed_cost >= 0:
+                    cost_usd = parsed_cost
+                else:
+                    diag_parts.append("Execution output had invalid cost_usd.")
+        else:
+            diag_parts.append("Execution output had invalid cost_usd.")
 
     if turns is None and cost_usd is None and provider_status is None:
         return None, "; ".join(diag_parts)
@@ -127,30 +121,15 @@ def _extract_usage(
     )
 
 
-def _collect_assistant_messages(turns: list[Any]) -> list[str]:
-    messages: list[str] = []
+def extract_execution(turns: list[Any]) -> ExecutionResult:
+    """Translate Claude turn records into the core's normalized ``ExecutionResult``."""
+    assistant_messages: list[str] = []
     for turn in turns:
         texts = _assistant_texts(turn)
         if texts:
             message = "\n".join(texts)
             if message.strip():
-                messages.append(message)
-    return messages
-
-
-def _incomplete_result_text(turns: list[Any], only: dict[str, Any] | None) -> str:
-    if only is not None:
-        return _result_text(only)
-    for turn in reversed(turns):
-        result_text = _result_text(turn)
-        if result_text:
-            return result_text
-    return ""
-
-
-def extract_execution(turns: list[Any]) -> ExecutionResult:
-    """Translate Claude turn records into the core's normalized ``ExecutionResult``."""
-    assistant_messages = _collect_assistant_messages(turns)
+                assistant_messages.append(message)
     all_assistant_text = "\n\n".join(assistant_messages)
     earlier_assistant_text = "\n\n".join(assistant_messages[:-1])
     last_assistant_text = assistant_messages[-1] if assistant_messages else ""
@@ -171,7 +150,14 @@ def extract_execution(turns: list[Any]) -> ExecutionResult:
         partial_text = all_assistant_text if result_text else earlier_assistant_text
         diagnostic = usage_diag
     else:
-        result_text = _incomplete_result_text(turns, only)
+        result_text = ""
+        if only is not None:
+            result_text = _result_text(only)
+        else:
+            for turn in reversed(turns):
+                result_text = _result_text(turn)
+                if result_text:
+                    break
         diag_pieces = [piece for piece in (result_text, usage_diag) if piece]
         diagnostic = "\n".join(diag_pieces)
         partial_text = all_assistant_text

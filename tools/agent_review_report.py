@@ -115,19 +115,14 @@ GENERIC_SECRET_PATTERNS: tuple[SecretPattern, ...] = (
     ),
 )
 
-_META_FILENAME = "meta.json"
 _DEFAULT_UNAVAILABLE_REASON = "The review finished, but its report is unavailable."
-_INVALID_META_REASON = (
-    "The review finished, but its handoff metadata is invalid or unreadable."
-)
-_NO_FINAL_TEXT_REASON = "The reviewer produced no final text."
 _STATIC_UNAVAILABLE_REASONS = frozenset(
     {
         _DEFAULT_UNAVAILABLE_REASON,
         "The review finished, but its required handoff metadata is missing.",
-        _INVALID_META_REASON,
+        "The review finished, but its handoff metadata is invalid or unreadable.",
         "The review handoff contained contradictory or unverified metadata.",
-        _NO_FINAL_TEXT_REASON,
+        "The reviewer produced no final text.",
         "The execution output was not a list of turns.",
         (
             "The reviewer produced no execution output: it failed before writing\n"
@@ -299,33 +294,24 @@ def _sanitize_usage(
     return valid, sanitized, "" if valid else "Execution usage telemetry is invalid."
 
 
-def _configured_turns(budget: ExecutionBudget | None) -> int | None:
-    if (
-        budget is not None
-        and isinstance(budget.max_turns, int)
-        and not isinstance(budget.max_turns, bool)
-    ):
-        return budget.max_turns
-    return None
-
-
-def _format_turns_part(turns: int | None, configured_turns: int | None) -> str | None:
-    if turns is not None:
-        if configured_turns is not None:
-            return f"turns={turns}/{configured_turns}"
-        return f"turns={turns}"
-    if configured_turns is not None:
-        return f"configured_turns={configured_turns}"
-    return None
-
-
 def format_usage(
     usage: ExecutionUsage | None, budget: ExecutionBudget | None = None
 ) -> str:
     """Render a concise human-readable usage summary from structured facts."""
-    configured_turns = _configured_turns(budget)
+    configured_turns = (
+        budget.max_turns
+        if budget is not None
+        and budget.max_turns is not None
+        and isinstance(budget.max_turns, int)
+        and not isinstance(budget.max_turns, bool)
+        else None
+    )
     turns = (
-        usage.turns if usage is not None and _is_valid_nonneg_int(usage.turns) else None
+        usage.turns
+        if usage is not None
+        and usage.turns is not None
+        and _is_valid_nonneg_int(usage.turns)
+        else None
     )
     cost_ok, cost_usd = (
         _valid_nonneg_cost(usage.cost_usd) if usage is not None else (True, None)
@@ -335,9 +321,13 @@ def format_usage(
     if turns is None and cost_usd is None and configured_turns is None:
         return ""
     parts: list[str] = []
-    turns_part = _format_turns_part(turns, configured_turns)
-    if turns_part is not None:
-        parts.append(turns_part)
+    if turns is not None:
+        if configured_turns is not None:
+            parts.append(f"turns={turns}/{configured_turns}")
+        else:
+            parts.append(f"turns={turns}")
+    elif configured_turns is not None:
+        parts.append(f"configured_turns={configured_turns}")
     if (
         usage is not None
         and isinstance(usage.provider_status, str)
@@ -424,7 +414,7 @@ def _empty_incomplete_report(
             budget_compliance=budget_compliance,
         )
     if budget_compliance in ("unknown", "config_error"):
-        sections = [_NO_FINAL_TEXT_REASON]
+        sections = ["The reviewer produced no final text."]
         if usage_line:
             sections.append(usage_line)
         coverage_note = _incomplete_coverage_note(
@@ -447,7 +437,7 @@ def _empty_incomplete_report(
             budget_compliance=budget_compliance,
         )
     return unavailable(
-        _NO_FINAL_TEXT_REASON,
+        "The reviewer produced no final text.",
         usage=result.usage,
         budget=budget,
         diagnostic=diagnostic,
@@ -593,7 +583,7 @@ def evaluate_execution(
 
     if not sanitized_result.report_text.strip():
         return unavailable(
-            _NO_FINAL_TEXT_REASON,
+            "The reviewer produced no final text.",
             usage=sanitized_usage,
             budget=budget,
             diagnostic=diagnostic,
@@ -791,7 +781,7 @@ def write_handoff(
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
     for name, content in (
         ("report.txt", bounded.text),
-        (_META_FILENAME, meta_json),
+        ("meta.json", meta_json),
         ("status", record),
     ):
         staged = directory / f".{name}.partial"
@@ -851,11 +841,11 @@ def _read_handoff_files(
     except OSError:
         return None
     try:
-        meta_present = _entry_present(_META_FILENAME, descriptor)
+        meta_present = _entry_present("meta.json", descriptor)
         return (
             _read_bounded("status", descriptor),
             _read_bounded("report.txt", descriptor),
-            _read_bounded(_META_FILENAME, descriptor),
+            _read_bounded("meta.json", descriptor),
             meta_present,
         )
     except OSError:
@@ -1101,10 +1091,14 @@ def read_handoff(directory: pathlib.Path) -> AgentReport:
             "The review finished, but its required handoff metadata is missing."
         )
     if not is_schema_v2 and meta_present:
-        return unavailable(_INVALID_META_REASON)
+        return unavailable(
+            "The review finished, but its handoff metadata is invalid or unreadable."
+        )
     parsed_meta = _parse_handoff_meta(meta_raw, require_schema_v2=is_schema_v2)
     if parsed_meta is None:
-        return unavailable(_INVALID_META_REASON)
+        return unavailable(
+            "The review finished, but its handoff metadata is invalid or unreadable."
+        )
     if report_status == "unavailable":
         static_reason = (
             parsed_meta.reason

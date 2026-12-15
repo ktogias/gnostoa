@@ -11615,8 +11615,9 @@ class ClaudeActionsWorkflowTests(unittest.TestCase):
     def test_publish_report_redacts_secrets_in_handoff_meta(self) -> None:
         """publish_report redacts GitHub, Anthropic, and generic tokens in summary and meta.json."""
         from tools import agent_review_delivery as delivery
+        from tools import agent_review_report as report
 
-        self.assertIs(delivery._redacted, report_core._redacted)
+        self.assertIs(delivery._redacted, report._redacted)
         publisher = _load_script(PUBLISHER)
         gh_probe = "ghp_" + "A" * 36
         gh_split = "ghp_" + "A" * 10 + "\u200b" + "A" * 26
