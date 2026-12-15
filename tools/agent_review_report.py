@@ -853,6 +853,16 @@ def render_summary(report: AgentReport, *, reviewer: str) -> str:
                 "established; treat the output below as advisory evidence only.\n\n"
                 f"{neutralise(text)}\n"
             )
+        if report.provider_complete is True:
+            return (
+                "## Review incomplete\n\n"
+                "The reviewer declared a successful result, but budget compliance\n"
+                "could not be verified (unknown or invalid budget configuration),\n"
+                "so the execution is not admissible as a complete review. Coverage\n"
+                "is unknown/unverified unless independently established; treat the\n"
+                "output below as advisory evidence only.\n\n"
+                f"{neutralise(text)}\n"
+            )
         # The text is still shown -- it is the only evidence of what the run did -- but
         # never under a heading that calls it the review. A diagnostic and a report are
         # both non-empty strings, so the heading is the only thing that distinguishes

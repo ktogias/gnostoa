@@ -1950,6 +1950,25 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
         self.assertIn("did not\nmeet the configured execution budget", summary)
         self.assertIn("Looks fine.", summary)
 
+    def test_render_summary_distinguishes_unknown_and_config_error_provider_success(
+        self,
+    ) -> None:
+        from tools import agent_review_report as report
+
+        for compliance in ("unknown", "config_error"):
+            incomplete_report = report.AgentReport(
+                "incomplete",
+                "Looks fine.",
+                False,
+                provider_complete=True,
+                budget_compliance=compliance,
+            )
+            summary = report.render_summary(incomplete_report, reviewer="Claude")
+            self.assertTrue(summary.startswith("## Review incomplete\n"))
+            self.assertNotIn("ended without a successful", summary)
+            self.assertIn("budget compliance\ncould not be verified", summary)
+            self.assertIn("Looks fine.", summary)
+
 
 if __name__ == "__main__":
     unittest.main()
