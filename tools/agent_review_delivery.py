@@ -39,19 +39,13 @@ from collections.abc import Callable, Iterable
 from typing import Protocol
 
 from tools.agent_review_report import (
-    GENERIC_SECRET_PATTERNS as GENERIC_SECRET_PATTERNS,
-)
-from tools.agent_review_report import (
+    GENERIC_SECRET_PATTERNS,
     AgentReport,
+    _escaped,
+    _redacted,
 )
 from tools.agent_review_report import (
     SecretPattern as SecretPattern,
-)
-from tools.agent_review_report import (
-    _escaped as _escaped,
-)
-from tools.agent_review_report import (
-    _redacted as _redacted,
 )
 
 COMMENT_LIMIT = 65536

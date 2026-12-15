@@ -103,11 +103,14 @@ class NeutralCoreStructureTests(unittest.TestCase):
         self.assertIn("immutable-provider-ci-adapters", decision)
 
         guardrails = load_yaml(ROOT / "policy" / "guardrails.yaml")
-        entry = next(
-            item
-            for item in guardrails["guardrails"]
-            if item["id"] == "immutable-provider-ci-adapters"
-        )
+        try:
+            entry = next(
+                item
+                for item in guardrails["guardrails"]
+                if item["id"] == "immutable-provider-ci-adapters"
+            )
+        except StopIteration:
+            self.fail("missing immutable-provider-ci-adapters guardrail")
         for path in (
             "tools/agent_review_report.py",
             "tools/agent_review_delivery.py",
