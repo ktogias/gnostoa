@@ -33,7 +33,6 @@ it wrote, and a report cut off mid-write must not travel beside `complete`.
 from __future__ import annotations
 
 import errno
-import json
 import math
 import os
 import pathlib
@@ -683,25 +682,7 @@ def _redact_and_escape(
     return "".join(_escaped(ch) for ch in cleaned)
 
 
-def _sanitize_meta_text(
-    text: str,
-    secret_patterns: Sequence[SecretPattern] = (),
-    *,
-    limit: int = _DIAGNOSTIC_META_BYTES,
-) -> str:
-    cleaned = _redact_and_escape(text, secret_patterns)
-    encoded = cleaned.encode("utf-8")
-    if len(encoded) <= limit:
-        return cleaned
-    return encoded[:limit].decode("utf-8", "ignore")
-
-
-def write_handoff(
-    report: AgentReport,
-    directory: pathlib.Path,
-    *,
-    secret_patterns: Iterable[SecretPattern] = (),
-) -> None:
+def write_handoff(report: AgentReport, directory: pathlib.Path) -> None:
     """Write ``report`` into ``directory``, created here, its status record last.
 
     Created exclusively and never through a link: a directory that already exists was
@@ -713,77 +694,11 @@ def write_handoff(
     its first line alone is a valid record of an uncut one: written in place, an
     interruption between them was read back as a finished, uncut review (a review finding on #353).
     """
-    patterns = tuple(secret_patterns)
-    redacted_text = (
-        _redact_and_escape(report.text, patterns)
-        if report.status != "unavailable"
-        else ""
-    )
-    redacted_report = AgentReport(
-        report.status,
-        redacted_text,
-        report.cut,
-        report.reason,
-        usage=report.usage,
-        budget=report.budget,
-        coverage=report.coverage,
-        diagnostic=report.diagnostic,
-        budget_exhausted=report.budget_exhausted,
-        provider_complete=report.provider_complete,
-        budget_compliance=report.budget_compliance,
-    )
-    bounded = for_handoff(redacted_report)
-    status_lines = [bounded.status, _SCHEMA_V2_FLAG]
-    if bounded.cut:
-        status_lines.append("truncated")
-    record = "\n".join(status_lines) + "\n"
-    sanitized_usage: dict[str, object] | None = None
-    if bounded.usage is not None:
-        safe_turns = (
-            bounded.usage.turns if _is_valid_nonneg_int(bounded.usage.turns) else None
-        )
-        cost_ok, safe_cost = _valid_nonneg_cost(bounded.usage.cost_usd)
-        if not cost_ok:
-            safe_cost = None
-        safe_provider_status = (
-            _sanitize_meta_text(
-                bounded.usage.provider_status,
-                patterns,
-                limit=_PROVIDER_STATUS_META_BYTES,
-            )
-            if isinstance(bounded.usage.provider_status, str)
-            else None
-        )
-        sanitized_usage = {
-            "turns": safe_turns,
-            "cost_usd": safe_cost,
-            "provider_status": safe_provider_status,
-        }
-    meta = {
-        "schema_version": 2,
-        "coverage": bounded.coverage,
-        "budget_exhausted": bounded.budget_exhausted,
-        "provider_complete": bounded.provider_complete,
-        "budget_compliance": bounded.budget_compliance,
-        "reason": _sanitize_meta_text(bounded.reason, patterns),
-        "diagnostic": _sanitize_meta_text(bounded.diagnostic, patterns),
-        "usage": sanitized_usage,
-        "budget": (
-            {"max_turns": bounded.budget.max_turns}
-            if bounded.budget is not None
-            else None
-        ),
-    }
-    meta_json = json.dumps(meta, sort_keys=True, allow_nan=False) + "\n"
-    if len(meta_json.encode("utf-8")) > _HANDOFF_READ_BYTES:
-        raise ValueError("handoff metadata exceeds read limit")
+    bounded = for_handoff(report)
+    record = f"{bounded.status}\ntruncated\n" if bounded.cut else f"{bounded.status}\n"
     directory.mkdir(parents=True)
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-    for name, content in (
-        ("report.txt", bounded.text),
-        ("meta.json", meta_json),
-        ("status", record),
-    ):
+    for name, content in (("report.txt", bounded.text), ("status", record)):
         staged = directory / f".{name}.partial"
         descriptor = os.open(staged, flags, 0o644)
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
@@ -821,327 +736,41 @@ def _read_bounded(name: str, directory: int) -> str | None:
         return None
 
 
-def _entry_present(name: str, directory: int) -> bool:
-    try:
-        os.lstat(name, dir_fd=directory)
-    except FileNotFoundError:
-        return False
-    except OSError:
-        return True
-    return True
-
-
-def _read_handoff_files(
-    directory: pathlib.Path,
-) -> tuple[str | None, str | None, str | None, bool] | None:
-    try:
-        descriptor = os.open(
-            directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | os.O_NOFOLLOW
-        )
-    except OSError:
-        return None
-    try:
-        meta_present = _entry_present("meta.json", descriptor)
-        return (
-            _read_bounded("status", descriptor),
-            _read_bounded("report.txt", descriptor),
-            _read_bounded("meta.json", descriptor),
-            meta_present,
-        )
-    except OSError:
-        # Present but unreadable is still no report: the poster must say so rather
-        # than fail before posting anything (a review finding on #353).
-        return None
-    finally:
-        os.close(descriptor)
-
-
-def _is_opt_int(value: object) -> bool:
-    return value is None or (isinstance(value, int) and not isinstance(value, bool))
-
-
-def _is_opt_number(value: object) -> bool:
-    return value is None or (
-        isinstance(value, (int, float)) and not isinstance(value, bool)
-    )
-
-
-def _parse_usage_dict(raw_usage: object) -> tuple[bool, ExecutionUsage | None]:
-    if raw_usage is None:
-        return True, None
-    if not isinstance(raw_usage, dict):
-        return False, None
-    turns = raw_usage.get("turns")
-    cost_usd = raw_usage.get("cost_usd")
-    provider_status = raw_usage.get("provider_status")
-    if (
-        not _is_opt_int(turns)
-        or (turns is not None and turns < 0)
-        or not _is_opt_number(cost_usd)
-        or (provider_status is not None and not isinstance(provider_status, str))
-    ):
-        return False, None
-    parsed_cost: float | None = None
-    if cost_usd is not None:
-        try:
-            parsed_cost = float(cost_usd)
-        except OverflowError:
-            return False, None
-        if not math.isfinite(parsed_cost) or parsed_cost < 0:
-            return False, None
-    return True, ExecutionUsage(
-        turns=turns,
-        cost_usd=parsed_cost,
-        provider_status=provider_status,
-    )
-
-
-def _parse_budget_dict(
-    raw_budget: object,
-    *,
-    allow_non_positive: bool = False,
-) -> tuple[bool, ExecutionBudget | None]:
-    if raw_budget is None:
-        return True, None
-    if not isinstance(raw_budget, dict):
-        return False, None
-    max_turns = raw_budget.get("max_turns")
-    if not _is_opt_int(max_turns) or (
-        not allow_non_positive and max_turns is not None and max_turns <= 0
-    ):
-        return False, None
-    return True, ExecutionBudget(max_turns=max_turns)
-
-
-def _reject_nonfinite(_constant: str) -> object:
-    raise ValueError("non-finite JSON constant")
-
-
-class _HandoffMetaFields(NamedTuple):
-    coverage: str
-    diagnostic: str
-    reason: str
-    budget_exhausted: bool
-    provider_complete: bool | None
-    budget_compliance: str
-
-
-class _ParsedHandoffMeta(NamedTuple):
-    coverage: str
-    usage: ExecutionUsage | None
-    budget: ExecutionBudget | None
-    diagnostic: str
-    budget_exhausted: bool
-    provider_complete: bool | None
-    budget_compliance: str
-    reason: str
-
-
-def _validate_handoff_meta_fields(
-    meta: dict[str, object],
-) -> _HandoffMetaFields | None:
-    raw_coverage = meta.get("coverage")
-    raw_diagnostic = meta.get("diagnostic")
-    raw_reason = meta.get("reason")
-    raw_exhausted = meta.get("budget_exhausted")
-    raw_provider_complete = meta.get("provider_complete")
-    raw_compliance = meta.get("budget_compliance")
-    if (
-        not isinstance(raw_coverage, str)
-        or raw_coverage not in COVERAGES
-        or raw_coverage == "verified"
-        or not isinstance(raw_diagnostic, str)
-        or not isinstance(raw_reason, str)
-        or not isinstance(raw_exhausted, bool)
-        or (
-            raw_provider_complete is not None
-            and not isinstance(raw_provider_complete, bool)
-        )
-        or not isinstance(raw_compliance, str)
-        or raw_compliance not in BUDGET_COMPLIANCES
-    ):
-        return None
-    return _HandoffMetaFields(
-        coverage=raw_coverage,
-        diagnostic=raw_diagnostic,
-        reason=raw_reason,
-        budget_exhausted=raw_exhausted,
-        provider_complete=raw_provider_complete,
-        budget_compliance=raw_compliance,
-    )
-
-
-def _parse_handoff_meta(
-    meta_raw: str | None,
-    *,
-    require_schema_v2: bool = True,
-) -> _ParsedHandoffMeta | None:
-    if meta_raw is None:
-        if require_schema_v2:
-            return None
-        return _ParsedHandoffMeta(
-            coverage="unknown",
-            usage=None,
-            budget=None,
-            diagnostic="",
-            budget_exhausted=False,
-            provider_complete=None,
-            budget_compliance="unconfigured",
-            reason="",
-        )
-    try:
-        meta = json.loads(meta_raw, parse_constant=_reject_nonfinite)
-    except (ValueError, RecursionError):
-        return None
-    if not isinstance(meta, dict):
-        return None
-    schema_version = meta.get("schema_version")
-    if (
-        not isinstance(schema_version, int)
-        or isinstance(schema_version, bool)
-        or schema_version != 2
-    ):
-        return None
-    if not _SCHEMA_V2_KEYS.issubset(meta.keys()):
-        return None
-    fields = _validate_handoff_meta_fields(meta)
-    if fields is None:
-        return None
-    usage_ok, usage = _parse_usage_dict(meta.get("usage"))
-    budget_ok, budget = _parse_budget_dict(
-        meta.get("budget"),
-        allow_non_positive=(fields.budget_compliance == "config_error"),
-    )
-    if not usage_ok or not budget_ok:
-        return None
-    return _ParsedHandoffMeta(
-        coverage=fields.coverage,
-        usage=usage,
-        budget=budget,
-        diagnostic=fields.diagnostic,
-        budget_exhausted=fields.budget_exhausted,
-        provider_complete=fields.provider_complete,
-        budget_compliance=fields.budget_compliance,
-        reason=fields.reason,
-    )
-
-
-def _has_contradictory_complete_meta(
-    usage: ExecutionUsage | None,
-    budget: ExecutionBudget | None,
-    budget_exhausted: bool,
-    provider_complete: bool | None,
-    budget_compliance: str,
-) -> bool:
-    if budget_exhausted or provider_complete is False:
-        return True
-    if budget_compliance in ("exceeded", "unknown", "config_error"):
-        return True
-    if budget_compliance == "compliant":
-        if (
-            budget is None
-            or budget.max_turns is None
-            or budget.max_turns <= 0
-            or usage is None
-            or usage.turns is None
-            or usage.turns > budget.max_turns
-        ):
-            return True
-    elif budget_compliance == "unconfigured":
-        if budget is not None and budget.max_turns is not None:
-            return True
-    return False
-
-
-def _parse_handoff_status(
-    status: str | None,
-    text: str | None,
-) -> tuple[str, list[str]] | None:
-    # The status record: its first line, then optional `schema=2` and `truncated`.
-    lines = [] if status is None else status.split("\n")
-    flags = [line for line in lines[1:] if line]
-    if (
-        text is None
-        or not lines
-        or lines[0] not in STATUSES
-        or any(flag not in (_SCHEMA_V2_FLAG, "truncated") for flag in flags)
-    ):
-        return None
-    return lines[0], flags
-
-
 def read_handoff(directory: pathlib.Path) -> AgentReport:
     """Return the handed-over report, or an unavailable one for anything odd.
 
     A missing directory is the normal case of a reviewing job that ended before it
     handed anything over, so it is a report that says so rather than an error.
     """
-    missing = unavailable(_DEFAULT_UNAVAILABLE_REASON)
-    files = _read_handoff_files(directory)
-    if files is None:
+    missing = unavailable("The review finished, but its report is unavailable.")
+    try:
+        descriptor = os.open(
+            directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | os.O_NOFOLLOW
+        )
+    except OSError:
         return missing
-    status, text, meta_raw, meta_present = files
-    parsed_status = _parse_handoff_status(status, text)
-    if parsed_status is None:
+    try:
+        status = _read_bounded("status", descriptor)
+        text = _read_bounded("report.txt", descriptor)
+    except OSError:
+        # Present but unreadable is still no report: the poster must say so rather
+        # than fail before posting anything (a review finding on #353).
         return missing
-    report_status, flags = parsed_status
-    is_schema_v2 = _SCHEMA_V2_FLAG in flags
-    if is_schema_v2 and not meta_present:
-        return unavailable(
-            "The review finished, but its required handoff metadata is missing."
-        )
-    if not is_schema_v2 and meta_present:
-        return unavailable(
-            "The review finished, but its handoff metadata is invalid or unreadable."
-        )
-    parsed_meta = _parse_handoff_meta(meta_raw, require_schema_v2=is_schema_v2)
-    if parsed_meta is None:
-        return unavailable(
-            "The review finished, but its handoff metadata is invalid or unreadable."
-        )
-    if report_status == "unavailable":
-        static_reason = (
-            parsed_meta.reason
-            if parsed_meta.reason in _STATIC_UNAVAILABLE_REASONS
-            else _DEFAULT_UNAVAILABLE_REASON
-        )
-        return unavailable(
-            static_reason,
-            usage=parsed_meta.usage,
-            budget=parsed_meta.budget,
-            diagnostic=parsed_meta.diagnostic,
-            budget_exhausted=parsed_meta.budget_exhausted,
-            provider_complete=parsed_meta.provider_complete,
-            budget_compliance=parsed_meta.budget_compliance,
-        )
+    finally:
+        os.close(descriptor)
+    # The status record: its first line, then `truncated` when the writer cut the
+    # report. Anything else is not a record this module writes.
+    lines = [] if status is None else status.split("\n")
     if (
-        report_status == "complete"
-        and is_schema_v2
-        and _has_contradictory_complete_meta(
-            parsed_meta.usage,
-            parsed_meta.budget,
-            parsed_meta.budget_exhausted,
-            parsed_meta.provider_complete,
-            parsed_meta.budget_compliance,
-        )
+        text is None
+        or not lines
+        or lines[0] not in STATUSES
+        or [line for line in lines[1:] if line] not in ([], ["truncated"])
     ):
-        return unavailable(
-            "The review handoff contained contradictory or unverified metadata."
-        )
-    if text is None:
         return missing
-    return AgentReport(
-        report_status,
-        text,
-        "truncated" in flags,
-        usage=parsed_meta.usage,
-        budget=parsed_meta.budget,
-        coverage=parsed_meta.coverage,
-        diagnostic=parsed_meta.diagnostic,
-        budget_exhausted=parsed_meta.budget_exhausted,
-        provider_complete=parsed_meta.provider_complete,
-        budget_compliance=parsed_meta.budget_compliance,
-    )
+    if lines[0] == "unavailable":
+        return missing
+    return AgentReport(lines[0], text, "truncated" in lines[1:])
 
 
 def enclosing_fence(text: str) -> str:

@@ -35,24 +35,11 @@ from __future__ import annotations
 
 import re
 import time
+import unicodedata
 from collections.abc import Callable, Iterable
 from typing import Protocol
 
-from tools.agent_review_report import (
-    GENERIC_SECRET_PATTERNS as GENERIC_SECRET_PATTERNS,
-)
-from tools.agent_review_report import (
-    AgentReport,
-)
-from tools.agent_review_report import (
-    SecretPattern as SecretPattern,
-)
-from tools.agent_review_report import (
-    _escaped as _escaped,
-)
-from tools.agent_review_report import (
-    _redacted as _redacted,
-)
+from tools.agent_review_report import AgentReport
 
 COMMENT_LIMIT = 65536
 _TEXT_BUDGET = 60000
@@ -64,6 +51,65 @@ _FULLWIDTH_AT = "\uff20"
 _DELIVERY_ID = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 _BACKTICKS = re.compile(f"`{{{_LONGEST_BACKTICK_RUN + 1},}}")
 _MENTION = re.compile(r"@(?=[A-Za-z0-9])")
+# What a credential is made of, for running a match on to the end of its word.
+_TOKEN_CHARACTER = re.compile(r"[A-Za-z0-9_-]")
+# What counts as invisible is decided by category, not by a list: an enumerated class
+# missed tag characters, the soft hyphen and others, and a token split by one survived
+# redaction (a review finding on #353). Every control, format, surrogate, private-use and
+# unassigned code point, and the line and paragraph separators, except a newline and a
+# tab. These categories hold no character a review needs to show as itself.
+_INVISIBLE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
+# And the invisible characters whose category is a visible one: the combining grapheme
+# joiner, Hangul fillers, Khmer inherent vowels, Mongolian free variation selectors and
+# the variation selectors.
+_INVISIBLE_EXTRA = frozenset(
+    {"\u034f", "\u115f", "\u1160", "\u17b4", "\u17b5", "\u3164", "\uffa0"}
+    | {chr(code) for code in range(0x180B, 0x1810)}
+    | {chr(code) for code in range(0xFE00, 0xFE10)}
+    | {chr(code) for code in range(0xE0100, 0xE01F0)}
+)
+_KEPT = frozenset("\n\t")
+
+
+def _invisible(character: str) -> bool:
+    """Return whether ``character`` cannot be seen as itself in a public comment."""
+    if character in _KEPT:
+        return False
+    return (
+        character in _INVISIBLE_EXTRA
+        or unicodedata.category(character) in _INVISIBLE_CATEGORIES
+    )
+
+
+def _escaped(character: str) -> str:
+    """Return ``character`` as a visible escape, or itself if it can be seen."""
+    if not _invisible(character):
+        return character
+    code = ord(character)
+    return f"\\u{code:04x}" if code <= 0xFFFF else f"\\U{code:08x}"
+
+
+SecretPattern = tuple[re.Pattern[str], str]
+
+# Credential shapes no single platform owns. Each adapter adds the shapes its own
+# platform issues, so a new provider or agent brings its tokens without a core change.
+GENERIC_SECRET_PATTERNS: tuple[SecretPattern, ...] = (
+    (re.compile(r"(?:AKIA|ASIA)[A-Z0-9]{16}"), "AWS key id"),
+    (re.compile(r"xox[abpsr]-[A-Za-z0-9-]{10,}"), "Slack token"),
+    (
+        re.compile(
+            r"eyJ[A-Za-z0-9_-]{10,2000}\.eyJ[A-Za-z0-9_-]{10,4000}\.[A-Za-z0-9_-]{10,2000}"
+        ),
+        "JWT",
+    ),
+    (
+        re.compile(
+            r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
+            re.DOTALL,
+        ),
+        "private key",
+    ),
+)
 
 
 class DeliveryRefused(RuntimeError):
@@ -128,6 +174,57 @@ def delivery_marker(delivery_id: str) -> str:
 def _units(text: str) -> int:
     """Return the length of ``text`` in UTF-16 code units."""
     return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def _widened(pattern: re.Pattern[str], skeleton: str) -> list[tuple[int, int]]:
+    """Return ``pattern``'s matches in ``skeleton``, each run on to the end of its word.
+
+    A greedy match can stop inside a credential: two tokens written back to back
+    matched as one that ended at the second's underscore, and left its secret part in
+    view (#353). So a match that ends on a token character is widened over every token
+    character that follows. A match inside a span already widened is skipped, which
+    keeps the walk linear in the text however many matches a long run holds.
+    """
+    spans = []
+    reach = -1
+    for match in pattern.finditer(skeleton):
+        start, end = match.span()
+        if end <= start or end <= reach:
+            continue
+        if _TOKEN_CHARACTER.match(skeleton[end - 1]):
+            while end < len(skeleton) and _TOKEN_CHARACTER.match(skeleton[end]):
+                end += 1
+        reach = end
+        spans.append((start, end))
+    return spans
+
+
+def _redacted(text: str, patterns: Iterable[SecretPattern]) -> tuple[str, int]:
+    """Return ``text`` with every credential shape redacted, and how many were.
+
+    Matched on the text with invisible characters removed, then applied to the text as
+    written, so a token split by one is still redacted rather than escaped into view.
+    """
+    kept = [index for index, character in enumerate(text) if not _invisible(character)]
+    skeleton = "".join(text[index] for index in kept)
+    spans = sorted(
+        (kept[start], kept[end - 1] + 1, kind)
+        for pattern, kind in patterns
+        for start, end in _widened(pattern, skeleton)
+    )
+    parts: list[str] = []
+    position = 0
+    count = 0
+    for start, end, kind in spans:
+        if start < position:
+            # Overlaps a span already redacted: widen it rather than expose the tail.
+            position = max(position, end)
+            continue
+        parts.extend((text[position:start], f"[redacted: {kind}]"))
+        position = end
+        count += 1
+    parts.append(text[position:])
+    return "".join(parts), count
 
 
 def sanitise(
