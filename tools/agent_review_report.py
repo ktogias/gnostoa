@@ -94,7 +94,7 @@ GENERIC_SECRET_PATTERNS: tuple[SecretPattern, ...] = (
     (
         re.compile(
             r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----"
-            r"(?:(?!-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----)[\s\S]){0,16384}?"
+            r"(?:[^-]|-(?!----BEGIN [A-Z ]{0,40}PRIVATE KEY-----)){0,16384}?"
             r"-----END [A-Z ]{0,40}PRIVATE KEY-----",
         ),
         "private key",
@@ -635,12 +635,23 @@ def for_handoff(report: AgentReport) -> AgentReport:
     )
 
 
+_NON_PLAIN_ASCII_RE = re.compile(r"[^\x20-\x7e\n\r\t]")
+
+
 def _redact_and_escape(
     text: str,
     secret_patterns: Sequence[SecretPattern] = (),
 ) -> str:
-    cleaned, _ = _redacted(text, (*GENERIC_SECRET_PATTERNS, *secret_patterns))
-    return "".join(_escaped(ch) for ch in cleaned)
+    patterns = (
+        GENERIC_SECRET_PATTERNS
+        if not secret_patterns
+        else (
+            *GENERIC_SECRET_PATTERNS,
+            *(p for p in secret_patterns if p not in GENERIC_SECRET_PATTERNS),
+        )
+    )
+    cleaned, _ = _redacted(text, patterns)
+    return _NON_PLAIN_ASCII_RE.sub(lambda m: _escaped(m.group(0)), cleaned)
 
 
 def write_handoff(report: AgentReport, directory: pathlib.Path) -> None:
