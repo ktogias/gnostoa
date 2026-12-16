@@ -2081,6 +2081,17 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
             self.assertEqual("unavailable", loaded.status)
             self.assertTrue(loaded.reason.startswith("The review"))
 
+    def test_redact_and_escape_escapes_carriage_return(self) -> None:
+        from tools import agent_review_report as r
+
+        payload = "line1\rOVERWRITE"
+        summary = r.render_summary(
+            r.AgentReport("complete", payload, False), reviewer="Claude"
+        )
+        for out in (r._redact_and_escape(payload), summary):
+            self.assertNotIn("\r", out)
+            self.assertIn("\\u000d", out)
+
 
 if __name__ == "__main__":
     unittest.main()

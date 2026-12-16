@@ -635,7 +635,7 @@ def for_handoff(report: AgentReport) -> AgentReport:
     )
 
 
-_NON_PLAIN_ASCII_RE = re.compile(r"[^\x20-\x7e\n\r\t]")
+_NON_PLAIN_ASCII_RE = re.compile(r"[^\x20-\x7e\n\t]")
 
 
 def _redact_and_escape(
