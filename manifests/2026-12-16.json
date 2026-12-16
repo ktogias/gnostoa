@@ -1,0 +1,101 @@
+{
+ "collector_sha256": "fe65b1988a2df5247d9356fa7ad2f761c7b1024e61148b89970580c62ad970f9",
+ "collector_version": "s689-1",
+ "data_through": "2026-12-16T00:19:17.000Z",
+ "day": "2026-12-16",
+ "dropped": {},
+ "dropped_ids": {},
+ "files": {
+  "telemetry/v1/2026/12/16/config_changes.jsonl": {
+   "bytes": 906,
+   "records": 2,
+   "sha256": "b55d0130bef872a6d714a7ac79753aaa5acaa552b516ea8680ebd831fef68d01"
+  },
+  "telemetry/v1/2026/12/16/decisions.jsonl": {
+   "bytes": 431981,
+   "records": 817,
+   "sha256": "03a228e6fc187f62853acad77815cfbbd1879ba1f0aa9a14f178d54de80aff3b"
+  },
+  "telemetry/v1/2026/12/16/delivery.jsonl": {
+   "bytes": 33750,
+   "records": 41,
+   "sha256": "dc1ca856c2910f07bb387c019bc94486806cf68367c98ca86477d0391534821d"
+  },
+  "telemetry/v1/2026/12/16/evaluations.jsonl": {
+   "bytes": 5886,
+   "records": 6,
+   "sha256": "7aa16e38d34f698c9dde3d66379439b71282754a5496a7b4af3ec0d46af38431"
+  },
+  "telemetry/v1/2026/12/16/quota_readings.jsonl": {
+   "bytes": 3833,
+   "records": 6,
+   "sha256": "3b8f18d8701a02b8ddee4909d80c4bceaa208afbfac32a5c2934994e2e5f9258"
+  },
+  "telemetry/v1/2026/12/16/snapshots.jsonl": {
+   "bytes": 17903,
+   "records": 8,
+   "sha256": "947a5f1fa246853f9d16e192daf0619e541a42eba72c18bb1cd79facee42d332"
+  }
+ },
+ "gate": {
+  "data_files_scanned": 317,
+  "files": 6,
+  "hits": 0,
+  "result": "PASS",
+  "scan_body_sha256": "a635c8a7d4dfe578c180e570997b15857176fa7c9caf1731741df313bc4490da",
+  "scanner_sha256": "00cdd2ed53d0465b6f607fd2736f5a7c608a470a33bedef7471816fb40271f85"
+ },
+ "records": {
+  "config_changes": 2,
+  "decisions": 817,
+  "delivery": 41,
+  "evaluations": 6,
+  "quota_readings": 6,
+  "snapshots": 8
+ },
+ "report_sha256": "e8251db9c5e34e10ecc5fca394127ee6a6d367d97227b9fa4c60db4de5b085ed",
+ "rollup": {
+  "kinds": {
+   "config_changes": {
+    "LEDGER_ROW": 2
+   },
+   "decisions": {
+    "BLOCKER": 2,
+    "INGRESS_HELD": 309,
+    "INGRESS_RELEASED": 309,
+    "OBLIGATION_STALE": 3,
+    "PROFILE_FAILOVER": 3,
+    "PR_INVENTORY_REFRESH": 13,
+    "ROUTER_JOB": 3,
+    "SAFEGUARD": 3,
+    "SIGNAL": 172
+   },
+   "deliveries": {},
+   "delivery": {
+    "DELIVERY_COMMENT": 1,
+    "DELIVERY_ITEM": 1,
+    "DELIVERY_REGISTER": 13,
+    "DELIVERY_ROUTE": 26
+   },
+   "evaluations": {
+    "QUOTA_WEIGHT": 6
+   },
+   "flow": {},
+   "quota_readings": {
+    "QUOTA_READING": 6
+   },
+   "snapshots": {
+    "LIMITS": 1,
+    "POLICY": 1,
+    "QUOTA": 1,
+    "ROLE_CONFIG": 4,
+    "RUNTIME": 1
+   },
+   "tool_events": {},
+   "turns": {}
+  },
+  "roles": {}
+ },
+ "schema_version": 1,
+ "total_records": 880
+}
