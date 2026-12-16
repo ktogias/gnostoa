@@ -102,13 +102,14 @@ GENERIC_SECRET_PATTERNS: tuple[SecretPattern, ...] = (
 )
 
 _DEFAULT_UNAVAILABLE_REASON = "The review finished, but its report is unavailable."
+_NO_FINAL_TEXT_REASON = "The reviewer produced no final text."
 _STATIC_UNAVAILABLE_REASONS = frozenset(
     {
         _DEFAULT_UNAVAILABLE_REASON,
         "The review finished, but its required handoff metadata is missing.",
         "The review finished, but its handoff metadata is invalid or unreadable.",
         "The review handoff contained contradictory or unverified metadata.",
-        "The reviewer produced no final text.",
+        _NO_FINAL_TEXT_REASON,
         "The execution output was not a list of turns.",
         (
             "The reviewer produced no execution output: it failed before writing\n"
@@ -280,25 +281,25 @@ def _sanitize_usage(
     return valid, sanitized, "" if valid else "Execution usage telemetry is invalid."
 
 
+def _format_turns_part(turns: int | None, configured_turns: int | None) -> str | None:
+    if turns is None:
+        return (
+            f"configured_turns={configured_turns}"
+            if configured_turns is not None
+            else None
+        )
+    suffix = f"/{configured_turns}" if configured_turns is not None else ""
+    return f"turns={turns}{suffix}"
+
+
 def format_usage(
     usage: ExecutionUsage | None, budget: ExecutionBudget | None = None
 ) -> str:
     """Render a concise human-readable usage summary from structured facts."""
-    configured_turns = (
-        budget.max_turns
-        if budget is not None
-        and budget.max_turns is not None
-        and isinstance(budget.max_turns, int)
-        and not isinstance(budget.max_turns, bool)
-        else None
-    )
-    turns = (
-        usage.turns
-        if usage is not None
-        and usage.turns is not None
-        and _is_valid_nonneg_int(usage.turns)
-        else None
-    )
+    mt = budget.max_turns if budget is not None else None
+    configured_turns = mt if isinstance(mt, int) and not isinstance(mt, bool) else None
+    rt = usage.turns if usage is not None else None
+    turns = rt if rt is not None and _is_valid_nonneg_int(rt) else None
     cost_ok, cost_usd = (
         _valid_nonneg_cost(usage.cost_usd) if usage is not None else (True, None)
     )
@@ -307,13 +308,9 @@ def format_usage(
     if turns is None and cost_usd is None and configured_turns is None:
         return ""
     parts: list[str] = []
-    if turns is not None:
-        if configured_turns is not None:
-            parts.append(f"turns={turns}/{configured_turns}")
-        else:
-            parts.append(f"turns={turns}")
-    elif configured_turns is not None:
-        parts.append(f"configured_turns={configured_turns}")
+    turns_part = _format_turns_part(turns, configured_turns)
+    if turns_part is not None:
+        parts.append(turns_part)
     if (
         usage is not None
         and isinstance(usage.provider_status, str)
@@ -401,7 +398,7 @@ def _empty_incomplete_report(
             budget_compliance=budget_compliance,
         )
     if budget_compliance in ("unknown", "config_error"):
-        sections = ["The reviewer produced no final text."]
+        sections = [_NO_FINAL_TEXT_REASON]
         if usage_line:
             sections.append(usage_line)
         coverage_note = _incomplete_coverage_note(
@@ -424,7 +421,7 @@ def _empty_incomplete_report(
             budget_compliance=budget_compliance,
         )
     return unavailable(
-        "The reviewer produced no final text.",
+        _NO_FINAL_TEXT_REASON,
         usage=result.usage,
         budget=budget,
         diagnostic=diagnostic,
@@ -432,6 +429,16 @@ def _empty_incomplete_report(
         provider_complete=result.provider_complete,
         budget_compliance=budget_compliance,
     )
+
+
+def _append_incomplete_text_sections(
+    sections: list[str], partial: str, report: str
+) -> None:
+    if partial and report and partial != report:
+        sections.append(f"Terminal result:\n{report}")
+        sections.append(f"Earlier assistant evidence (unverified):\n{partial}")
+    elif partial or report:
+        sections.append(partial or report)
 
 
 def _incomplete_report(
@@ -460,9 +467,7 @@ def _incomplete_report(
     safe_diagnostic = (
         _redact_and_escape(diagnostic, secret_patterns) if diagnostic else ""
     )
-    sections: list[str] = []
-    if usage_line:
-        sections.append(usage_line)
+    sections = [s for s in (usage_line,) if s]
     if config_error:
         sections.append(f"Configuration error: {config_error}")
     coverage_note = _incomplete_coverage_note(
@@ -476,11 +481,7 @@ def _incomplete_report(
         sections.append(
             f"Terminal diagnostic: {_bounded_render_diagnostic(safe_diagnostic)}"
         )
-    if partial and report and partial != report:
-        sections.append(f"Terminal result:\n{report}")
-        sections.append(f"Earlier assistant evidence (unverified):\n{partial}")
-    elif partial or report:
-        sections.append(partial or report)
+    _append_incomplete_text_sections(sections, partial, report)
 
     stored_diagnostic = safe_diagnostic or (
         f"Configuration error: {config_error}" if config_error else ""
@@ -576,7 +577,7 @@ def evaluate_execution(
     safe_diagnostic = _redact_and_escape(diagnostic, patterns) if diagnostic else ""
     if not sanitized_result.report_text.strip():
         return unavailable(
-            "The reviewer produced no final text.",
+            _NO_FINAL_TEXT_REASON,
             usage=sanitized_usage,
             budget=stored_budget,
             diagnostic=safe_diagnostic,

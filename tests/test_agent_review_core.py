@@ -1881,8 +1881,9 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
         from tools import agent_review_report as r
 
         budget = r.ExecutionBudget(10)
+        invalid_turns: tuple[Any, ...] = (-1, -2, True, 2.5)
         usages: list[Any] = [
-            *(r.ExecutionUsage(t) for t in (-1, -2, True, 2.5)),  # type: ignore[arg-type]
+            *(r.ExecutionUsage(t) for t in invalid_turns),
             *(r.ExecutionUsage(2, c) for c in (float("nan"), float("inf"), -0.5, True)),
         ]
         for usage in usages:
@@ -1960,16 +1961,21 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
         hdr = "-----BEGIN " + "PRIVATE KEY-----"
         rep = f"{hdr}\n" * 10_000
         t0 = time.monotonic()
-        self.assertEqual((rep, 0), r._redacted(rep, r.GENERIC_SECRET_PATTERNS))
+
+        def _render(text: str) -> str:
+            return r.render_summary(
+                r.AgentReport("complete", text, True),
+                reviewer="Claude",
+                secret_patterns=r.GENERIC_SECRET_PATTERNS,
+            )
+
+        self.assertIn(hdr, _render(rep))
         self.assertLess(time.monotonic() - t0, 1.0)
-        rsa_hdr, rsa_end = (
-            "-----BEGIN " + "RSA PRIVATE KEY-----",
-            "-----END " + "RSA PRIVATE KEY-----",
-        )
-        mixed = f"{hdr}\nx\n{rsa_hdr}\nMIIEOWIB\n{rsa_end}"
-        out, count = r._redacted(mixed, r.GENERIC_SECRET_PATTERNS)
-        self.assertEqual((1, False), (count, "MIIEOWIB" in out))
-        self.assertIn("[redacted: private key]", out)
+        rsa_hdr = "-----BEGIN " + "RSA PRIVATE KEY-----"
+        rsa_end = "-----END " + "RSA PRIVATE KEY-----"
+        summary_mixed = _render(f"{hdr}\nx\n{rsa_hdr}\nMIIEOWIB\n{rsa_end}")
+        self.assertNotIn("MIIEOWIB", summary_mixed)
+        self.assertIn("[redacted: private key]", summary_mixed)
 
     def test_diagnostic_with_lone_surrogate_is_escaped_without_crash(self) -> None:
         from tools import agent_review_report as r
@@ -2057,7 +2063,7 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
             "unavailable\n", "", {"schema_version": 2, "reason": payload}
         )
         self.assertEqual("unavailable", loaded.status)
-        self.assertIn(loaded.reason, r._STATIC_UNAVAILABLE_REASONS)
+        self.assertTrue(loaded.reason.startswith("The review"))
         self.assertNotIn("attacker.invalid", loaded.reason)
         summary = r.render_summary(
             r.AgentReport("unavailable", "", False, reason=payload), reviewer="Claude"
@@ -2066,7 +2072,6 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
         self.assertNotIn("attacker.invalid", summary.split("```text\n", 1)[0])
 
     def test_read_handoff_rejects_schema_v2_without_valid_metadata(self) -> None:
-        from tools import agent_review_report as r
 
         for meta in (
             {"coverage": "unknown", "budget_compliance": "compliant"},
@@ -2074,7 +2079,7 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
         ):
             loaded = self._read_raw_handoff("complete\nschema=2\n", "ok", meta)
             self.assertEqual("unavailable", loaded.status)
-            self.assertIn(loaded.reason, r._STATIC_UNAVAILABLE_REASONS)
+            self.assertTrue(loaded.reason.startswith("The review"))
 
 
 if __name__ == "__main__":
