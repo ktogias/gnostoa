@@ -137,47 +137,10 @@ def _escaped(character: str) -> str:
     return f"\\u{code:04x}" if code <= 0xFFFF else f"\\U{code:08x}"
 
 
-def _widened(pattern: re.Pattern[str], skeleton: str) -> list[tuple[int, int]]:
-    """Return ``pattern``'s matches in ``skeleton``, each run on to the end of its word."""
-    spans = []
-    reach = -1
-    for match in pattern.finditer(skeleton):
-        start, end = match.span()
-        if end <= start or end <= reach:
-            continue
-        if _TOKEN_CHARACTER.match(skeleton[end - 1]):
-            while end < len(skeleton) and _TOKEN_CHARACTER.match(skeleton[end]):
-                end += 1
-        reach = end
-        spans.append((start, end))
-    return spans
-
-
 def _redacted(text: str, patterns: Iterable[SecretPattern]) -> tuple[str, int]:
-    """Return ``text`` with every credential shape redacted, and how many were.
+    from tools.agent_review_delivery import _redacted as delivery_redacted
 
-    Matched on the text with invisible characters removed, then applied to the text as
-    written, so a token split by one is still redacted rather than escaped into view.
-    """
-    kept = [index for index, character in enumerate(text) if not _invisible(character)]
-    skeleton = "".join(text[index] for index in kept)
-    spans = sorted(
-        (kept[start], kept[end - 1] + 1, kind)
-        for pattern, kind in patterns
-        for start, end in _widened(pattern, skeleton)
-    )
-    parts: list[str] = []
-    position = 0
-    count = 0
-    for start, end, kind in spans:
-        if start < position:
-            position = max(position, end)
-            continue
-        parts.extend((text[position:start], f"[redacted: {kind}]"))
-        position = end
-        count += 1
-    parts.append(text[position:])
-    return "".join(parts), count
+    return delivery_redacted(text, patterns)
 
 
 class ExecutionBudget(NamedTuple):
@@ -292,19 +255,24 @@ def _format_turns_part(turns: int | None, configured_turns: int | None) -> str |
     return f"turns={turns}{suffix}"
 
 
+def _extract_usage_facts(
+    usage: ExecutionUsage | None, budget: ExecutionBudget | None
+) -> tuple[int | None, int | None, float | None]:
+    """Extract validated (turns, configured_turns, cost_usd) from usage and budget."""
+    mt = budget.max_turns if budget is not None else None
+    configured_turns = mt if isinstance(mt, int) and not isinstance(mt, bool) else None
+    if usage is None:
+        return None, configured_turns, None
+    turns = usage.turns if _is_valid_nonneg_int(usage.turns) else None
+    cost_ok, cost_usd = _valid_nonneg_cost(usage.cost_usd)
+    return turns, configured_turns, cost_usd if cost_ok else None
+
+
 def format_usage(
     usage: ExecutionUsage | None, budget: ExecutionBudget | None = None
 ) -> str:
     """Render a concise human-readable usage summary from structured facts."""
-    mt = budget.max_turns if budget is not None else None
-    configured_turns = mt if isinstance(mt, int) and not isinstance(mt, bool) else None
-    rt = usage.turns if usage is not None else None
-    turns = rt if rt is not None and _is_valid_nonneg_int(rt) else None
-    cost_ok, cost_usd = (
-        _valid_nonneg_cost(usage.cost_usd) if usage is not None else (True, None)
-    )
-    if not cost_ok:
-        cost_usd = None
+    turns, configured_turns, cost_usd = _extract_usage_facts(usage, budget)
     if turns is None and cost_usd is None and configured_turns is None:
         return ""
     parts: list[str] = []
@@ -319,9 +287,7 @@ def format_usage(
         parts.append(f"subtype={usage.provider_status}")
     if cost_usd is not None:
         parts.append(f"cost_usd={cost_usd:.4f}")
-    if not parts:
-        return ""
-    return "Execution usage: " + ", ".join(parts) + "."
+    return "Execution usage: " + ", ".join(parts) + "." if parts else ""
 
 
 def _bounded_render_diagnostic(text: str) -> str:
