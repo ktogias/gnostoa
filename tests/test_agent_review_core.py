@@ -16,6 +16,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from typing import Any
 from unittest import mock
@@ -1781,214 +1782,299 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
     """Budget evaluation, schema=2 handoff metadata, and over-budget rendering."""
 
     def test_format_usage_renders_configured_and_measured_fields(self) -> None:
-        from tools import agent_review_report as report
+        from tools import agent_review_report as r
 
-        self.assertEqual("", report.format_usage(None, None))
+        self.assertEqual("", r.format_usage(None, None))
         self.assertEqual(
             "Execution usage: configured_turns=12.",
-            report.format_usage(None, report.ExecutionBudget(max_turns=12)),
+            r.format_usage(None, r.ExecutionBudget(12)),
         )
         self.assertEqual(
             "Execution usage: turns=5/12, subtype=success, cost_usd=0.4200.",
-            report.format_usage(
-                report.ExecutionUsage(
-                    turns=5, cost_usd=0.42, provider_status="success"
-                ),
-                report.ExecutionBudget(max_turns=12),
-            ),
+            r.format_usage(r.ExecutionUsage(5, 0.42, "success"), r.ExecutionBudget(12)),
         )
 
     def test_evaluate_execution_enforces_budget_and_classifies_outcomes(self) -> None:
-        from tools import agent_review_report as report
+        from tools import agent_review_report as r
 
-        budget = report.ExecutionBudget(max_turns=10)
-        compliant = report.evaluate_execution(
-            report.ExecutionResult(
-                provider_complete=True,
-                report_text="All checks passed.",
-                usage=report.ExecutionUsage(
-                    turns=4, cost_usd=0.1, provider_status="success"
-                ),
+        budget = r.ExecutionBudget(10)
+        ok = r.evaluate_execution(
+            r.ExecutionResult(
+                True, "All checks passed.", usage=r.ExecutionUsage(4, 0.1, "success")
             ),
             budget,
         )
-        self.assertEqual("complete", compliant.status)
-        self.assertEqual("compliant", compliant.budget_compliance)
-        self.assertFalse(compliant.budget_exhausted)
-        self.assertIn("Execution usage: turns=4/10", compliant.text)
+        self.assertEqual(
+            ("complete", "compliant", False),
+            (ok.status, ok.budget_compliance, ok.budget_exhausted),
+        )
+        self.assertIn("Execution usage: turns=4/10", ok.text)
 
-        exceeded = report.evaluate_execution(
-            report.ExecutionResult(
-                provider_complete=True,
-                report_text="Looks good.",
-                partial_text="Checking files...",
-                diagnostic="hit turn cap",
-                usage=report.ExecutionUsage(
-                    turns=11, cost_usd=1.25, provider_status="success"
-                ),
+        over = r.evaluate_execution(
+            r.ExecutionResult(
+                True,
+                "Looks good.",
+                "Checking files...",
+                "hit turn cap",
+                r.ExecutionUsage(11, 1.25, "success"),
             ),
             budget,
         )
-        self.assertEqual("incomplete", exceeded.status)
-        self.assertTrue(exceeded.budget_exhausted)
-        self.assertEqual("exceeded", exceeded.budget_compliance)
-        self.assertTrue(report.is_over_budget_provider_success(exceeded))
-        self.assertIn("Earlier assistant evidence (unverified):", exceeded.text)
-        self.assertIn("Terminal diagnostic: hit turn cap", exceeded.text)
-
-        missing_usage = report.evaluate_execution(
-            report.ExecutionResult(provider_complete=True, report_text="Done."),
-            budget,
-        )
-        self.assertEqual("incomplete", missing_usage.status)
-        self.assertEqual("unknown", missing_usage.budget_compliance)
-
-        bad_budget = report.evaluate_execution(
-            report.ExecutionResult(provider_complete=True, report_text="Done."),
-            report.ExecutionBudget(max_turns=0),
-        )
-        self.assertEqual("incomplete", bad_budget.status)
-        self.assertEqual("config_error", bad_budget.budget_compliance)
-        self.assertIn("Configuration error:", bad_budget.text)
-
-        exhausted_empty = report.evaluate_execution(
-            report.ExecutionResult(
-                provider_complete=False,
-                budget_exhausted=True,
-                usage=report.ExecutionUsage(turns=10),
+        self.assertEqual(
+            ("incomplete", True, "exceeded", True),
+            (
+                over.status,
+                over.budget_exhausted,
+                over.budget_compliance,
+                r.is_over_budget_provider_success(over),
             ),
+        )
+        self.assertIn("Earlier assistant evidence (unverified):", over.text)
+        self.assertIn("Terminal diagnostic: hit turn cap", over.text)
+
+        miss = r.evaluate_execution(r.ExecutionResult(True, "Done."), budget)
+        self.assertEqual(
+            ("incomplete", "unknown"), (miss.status, miss.budget_compliance)
+        )
+        bad = r.evaluate_execution(
+            r.ExecutionResult(True, "Done."), r.ExecutionBudget(0)
+        )
+        self.assertEqual(
+            ("incomplete", "config_error"), (bad.status, bad.budget_compliance)
+        )
+        self.assertIn("Configuration error:", bad.text)
+        empty = r.evaluate_execution(
+            r.ExecutionResult(False, budget_exhausted=True, usage=r.ExecutionUsage(10)),
             budget,
         )
-        self.assertEqual("incomplete", exhausted_empty.status)
-        self.assertIn("exhausted its execution budget", exhausted_empty.text)
+        self.assertEqual("incomplete", empty.status)
+        self.assertIn("exhausted its execution budget", empty.text)
 
     def test_render_summary_marks_over_budget_provider_success_incomplete(self) -> None:
-        from tools import agent_review_report as report
+        from tools import agent_review_report as r
 
-        over_budget = report.AgentReport(
+        over = r.AgentReport(
             "incomplete",
             "Looks fine.",
             False,
-            usage=report.ExecutionUsage(turns=11),
-            budget=report.ExecutionBudget(max_turns=10),
+            usage=r.ExecutionUsage(11),
+            budget=r.ExecutionBudget(10),
             budget_exhausted=True,
             provider_complete=True,
             budget_compliance="exceeded",
         )
-        summary = report.render_summary(over_budget, reviewer="Claude")
+        summary = r.render_summary(over, reviewer="Claude")
         self.assertTrue(summary.startswith("## Review incomplete\n"))
         self.assertIn("did not\nmeet the configured execution budget", summary)
         self.assertIn("Looks fine.", summary)
 
-    def test_evaluate_execution_rejects_invalid_turns_and_nonfinite_cost(self) -> None:
-        from tools import agent_review_report as report
+    @staticmethod
+    def _handoff_roundtrip(report_obj: Any) -> Any:
+        from tools import agent_review_report as r
 
-        budget = report.ExecutionBudget(max_turns=10)
-        invalid_usages: list[tuple[str, Any]] = [
-            ("negative turns", report.ExecutionUsage(turns=-1)),
-            ("negative turns -2", report.ExecutionUsage(turns=-2)),
-            ("bool turns", report.ExecutionUsage(turns=True)),
-            ("float turns", report.ExecutionUsage(turns=2.5)),  # type: ignore[arg-type]
-            ("nan cost", report.ExecutionUsage(turns=2, cost_usd=float("nan"))),
-            ("inf cost", report.ExecutionUsage(turns=2, cost_usd=float("inf"))),
-            ("negative cost", report.ExecutionUsage(turns=2, cost_usd=-0.5)),
-            ("bool cost", report.ExecutionUsage(turns=2, cost_usd=True)),
+        with tempfile.TemporaryDirectory() as tmp:
+            hdir = pathlib.Path(tmp) / "h"
+            r.write_handoff(report_obj, hdir)
+            return r.read_handoff(hdir)
+
+    def test_evaluate_execution_rejects_invalid_turns_and_nonfinite_cost(self) -> None:
+        from tools import agent_review_report as r
+
+        budget = r.ExecutionBudget(10)
+        usages: list[Any] = [
+            *(r.ExecutionUsage(t) for t in (-1, -2, True, 2.5)),  # type: ignore[arg-type]
+            *(r.ExecutionUsage(2, c) for c in (float("nan"), float("inf"), -0.5, True)),
         ]
-        for label, usage in invalid_usages:
-            with self.subTest(case=label):
-                evaluated = report.evaluate_execution(
-                    report.ExecutionResult(
-                        provider_complete=True, report_text="ok", usage=usage
-                    ),
-                    budget,
+        for usage in usages:
+            with self.subTest(usage=usage):
+                ev = r.evaluate_execution(
+                    r.ExecutionResult(True, "ok", usage=usage), budget
                 )
-                self.assertEqual("incomplete", evaluated.status)
-                self.assertNotEqual("compliant", evaluated.budget_compliance)
-                with tempfile.TemporaryDirectory() as scratch:
-                    handoff_dir = pathlib.Path(scratch) / "handoff"
-                    report.write_handoff(evaluated, handoff_dir)
-                    loaded = report.read_handoff(handoff_dir)
-                self.assertEqual("incomplete", loaded.status)
+                self.assertEqual("incomplete", ev.status)
+                self.assertNotEqual("compliant", ev.budget_compliance)
+                self.assertEqual("incomplete", self._handoff_roundtrip(ev).status)
 
     def test_render_summary_distinguishes_unknown_and_config_error_provider_success(
         self,
     ) -> None:
-        from tools import agent_review_report as report
+        from tools import agent_review_report as r
 
-        for compliance, expected_phrase in (
+        for comp, phrase in (
             ("unknown", "budget compliance is\nunknown"),
             ("config_error", "execution budget\nconfiguration is invalid"),
         ):
-            with self.subTest(budget_compliance=compliance):
-                summary = report.render_summary(
-                    report.AgentReport(
-                        "incomplete",
-                        "ok",
-                        False,
-                        provider_complete=True,
-                        budget_compliance=compliance,
-                    ),
-                    reviewer="Claude",
+            with self.subTest(budget_compliance=comp):
+                rep = r.AgentReport(
+                    "incomplete",
+                    "ok",
+                    False,
+                    provider_complete=True,
+                    budget_compliance=comp,
                 )
-                self.assertTrue(summary.startswith("## Review incomplete\n"))
-                self.assertNotIn("ended without a successful", summary)
-                self.assertIn("declared a successful result", summary)
-                self.assertIn(expected_phrase, summary)
+                s = r.render_summary(rep, reviewer="Claude")
+                self.assertTrue(s.startswith("## Review incomplete\n"))
+                self.assertNotIn("ended without a successful", s)
+                self.assertIn("declared a successful result", s)
+                self.assertIn(phrase, s)
 
     def test_empty_output_under_configured_budget_with_missing_usage_is_incomplete(
         self,
     ) -> None:
-        from tools import agent_review_report as report
+        from tools import agent_review_report as r
 
-        evaluated = report.evaluate_execution(
-            report.ExecutionResult(provider_complete=False),
-            report.ExecutionBudget(max_turns=10),
-        )
-        self.assertEqual("incomplete", evaluated.status)
-        self.assertEqual("unknown", evaluated.budget_compliance)
-        self.assertIn("configured_turns=10", evaluated.text)
-        self.assertIn("Coverage: unknown/unverified", evaluated.text)
+        ev = r.evaluate_execution(r.ExecutionResult(False), r.ExecutionBudget(10))
+        self.assertEqual(("incomplete", "unknown"), (ev.status, ev.budget_compliance))
+        self.assertIn("configured_turns=10", ev.text)
+        self.assertIn("Coverage: unknown/unverified", ev.text)
 
     def test_single_budget_exceeded_check_without_dead_helper(self) -> None:
-        from tools import agent_review_report as report
+        from tools import agent_review_report as r
 
-        self.assertFalse(hasattr(report, "_exceeded_budget"))
-        by_turns = report.evaluate_execution(
-            report.ExecutionResult(
-                provider_complete=True,
-                report_text="done",
-                usage=report.ExecutionUsage(turns=11),
-            ),
-            report.ExecutionBudget(max_turns=10),
+        self.assertFalse(hasattr(r, "_exceeded_budget"))
+        b = r.ExecutionBudget(10)
+        by_turns = r.evaluate_execution(
+            r.ExecutionResult(True, "done", usage=r.ExecutionUsage(11)), b
         )
-        self.assertTrue(by_turns.budget_exhausted)
-        self.assertEqual("exceeded", by_turns.budget_compliance)
-        by_flag = report.evaluate_execution(
-            report.ExecutionResult(
-                provider_complete=False,
-                partial_text="partial",
-                budget_exhausted=True,
-            ),
-            report.ExecutionBudget(max_turns=10),
+        by_flag = r.evaluate_execution(
+            r.ExecutionResult(False, "", "partial", budget_exhausted=True), b
         )
-        self.assertTrue(by_flag.budget_exhausted)
-        self.assertEqual("exceeded", by_flag.budget_compliance)
+        for ev in (by_turns, by_flag):
+            self.assertEqual(
+                (True, "exceeded"), (ev.budget_exhausted, ev.budget_compliance)
+            )
 
     def test_incomplete_compliant_run_includes_unknown_coverage_note(self) -> None:
-        from tools import agent_review_report as report
+        from tools import agent_review_report as r
 
-        evaluated = report.evaluate_execution(
-            report.ExecutionResult(
-                provider_complete=False,
-                report_text="partial",
-                usage=report.ExecutionUsage(turns=3),
-            ),
-            report.ExecutionBudget(max_turns=10),
+        ev = r.evaluate_execution(
+            r.ExecutionResult(False, "partial", usage=r.ExecutionUsage(3)),
+            r.ExecutionBudget(10),
         )
-        self.assertEqual("incomplete", evaluated.status)
-        self.assertEqual("compliant", evaluated.budget_compliance)
-        self.assertIn("Coverage: unknown/unverified", evaluated.text)
-        self.assertIn("ended without provider completion", evaluated.text)
+        self.assertEqual(("incomplete", "compliant"), (ev.status, ev.budget_compliance))
+        self.assertIn("Coverage: unknown/unverified", ev.text)
+        self.assertIn("ended without provider completion", ev.text)
+
+    def test_private_key_redaction_is_linear_without_redos(self) -> None:
+        from tools import agent_review_report as r
+
+        hdr = "-----BEGIN " + "PRIVATE KEY-----"
+        rep = f"{hdr}\n" * 10_000
+        t0 = time.monotonic()
+        self.assertEqual((rep, 0), r._redacted(rep, r.GENERIC_SECRET_PATTERNS))
+        self.assertLess(time.monotonic() - t0, 1.0)
+        rsa_hdr, rsa_end = (
+            "-----BEGIN " + "RSA PRIVATE KEY-----",
+            "-----END " + "RSA PRIVATE KEY-----",
+        )
+        mixed = f"{hdr}\nx\n{rsa_hdr}\nMIIEOWIB\n{rsa_end}"
+        out, count = r._redacted(mixed, r.GENERIC_SECRET_PATTERNS)
+        self.assertEqual((1, False), (count, "MIIEOWIB" in out))
+        self.assertIn("[redacted: private key]", out)
+
+    def test_diagnostic_with_lone_surrogate_is_escaped_without_crash(self) -> None:
+        from tools import agent_review_report as r
+
+        diag = f"err {chr(0xD800)} {'x' * 4100}"
+        ev = r.evaluate_execution(
+            r.ExecutionResult(False, diagnostic=diag), r.ExecutionBudget(10)
+        )
+        summary = r.render_summary(ev, reviewer="Claude")
+        self.assertEqual("incomplete", ev.status)
+        self.assertIn("\\ud800", ev.text)
+        self.assertIn("\\ud800", summary)
+        self.assertIn("[diagnostic truncated]", summary)
+
+    def test_incomplete_diagnostic_redacts_secrets_before_cutoff(self) -> None:
+        from tools import agent_review_report as r
+
+        body, tok = "MIIEOWIBAAKCAQEA" * 4, "custom_tok_" + "Z" * 24
+        pat = (re.compile(r"custom_tok_[A-Za-z0-9]{20,}"), "custom token")
+        hdr, end = "-----BEGIN " + "PRIVATE KEY-----", "-----END " + "PRIVATE KEY-----"
+        pem = f"{hdr}\n{body}\n{end}"
+        ev = r.evaluate_execution(
+            r.ExecutionResult(False, diagnostic=f"{'d' * 4050} {pem} {tok}"),
+            r.ExecutionBudget(10),
+            secret_patterns=(pat,),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            hdir = pathlib.Path(tmp) / "h"
+            r.write_handoff(ev, hdir)
+            htxt = (hdir / "report.txt").read_text(encoding="utf-8")
+        summary = r.render_summary(ev, reviewer="Claude", secret_patterns=(pat,))
+        for out in (ev.text, htxt, summary):
+            self.assertNotIn(body, out)
+            self.assertNotIn("Z" * 12, out)
+            self.assertIn("[redacted: private key]", out)
+            self.assertIn("[diagnostic truncated]", out)
+
+    def test_incomplete_report_reserves_room_for_terminal_result(self) -> None:
+        from tools import agent_review_report as r
+
+        for size in (r.REPORT_BYTES, r.HANDOFF_BYTES):
+            res = r.ExecutionResult(
+                True, "CRITICAL_TERMINAL_FINDING", "n" * size, "", r.ExecutionUsage(11)
+            )
+            ev = r.evaluate_execution(res, r.ExecutionBudget(10))
+            handed = r.for_handoff(ev)
+            self.assertEqual(size == r.HANDOFF_BYTES, handed.cut)
+            for out in (r.render_summary(ev, reviewer="Claude"), handed.text):
+                self.assertIn("Terminal result:", out)
+                self.assertIn("CRITICAL_TERMINAL_FINDING", out)
+
+    def test_config_error_drops_invalid_budget_and_preserves_diagnostic(self) -> None:
+        from tools import agent_review_report as r
+
+        ev = r.evaluate_execution(r.ExecutionResult(True, "ok"), r.ExecutionBudget(0))
+        self.assertEqual(
+            ("incomplete", "config_error", None),
+            (ev.status, ev.budget_compliance, ev.budget),
+        )
+        self.assertIn("Configuration error:", ev.text)
+        self.assertIn("Configuration error:", ev.diagnostic)
+        loaded = self._handoff_roundtrip(ev)
+        self.assertEqual("incomplete", loaded.status)
+        self.assertIn("Configuration error:", loaded.text)
+
+    @staticmethod
+    def _read_raw_handoff(status: str, text: str, meta: dict[str, Any]) -> Any:
+        from tools import agent_review_report as r
+
+        with tempfile.TemporaryDirectory() as tmp:
+            hdir = pathlib.Path(tmp) / "h"
+            hdir.mkdir()
+            (hdir / "status").write_text(status, encoding="utf-8")
+            (hdir / "report.txt").write_text(text, encoding="utf-8")
+            (hdir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+            return r.read_handoff(hdir)
+
+    def test_read_handoff_and_render_summary_fence_untrusted_unavailable_reasons(
+        self,
+    ) -> None:
+        from tools import agent_review_report as r
+
+        payload = "![leak](https://attacker.invalid/x) `@owner`"
+        loaded = self._read_raw_handoff(
+            "unavailable\n", "", {"schema_version": 2, "reason": payload}
+        )
+        self.assertEqual("unavailable", loaded.status)
+        self.assertIn(loaded.reason, r._STATIC_UNAVAILABLE_REASONS)
+        self.assertNotIn("attacker.invalid", loaded.reason)
+        summary = r.render_summary(
+            r.AgentReport("unavailable", "", False, reason=payload), reviewer="Claude"
+        )
+        self.assertIn(f"```text\n{payload}\n```", summary)
+        self.assertNotIn("attacker.invalid", summary.split("```text\n", 1)[0])
+
+    def test_read_handoff_rejects_schema_v2_without_valid_metadata(self) -> None:
+        from tools import agent_review_report as r
+
+        for meta in (
+            {"coverage": "unknown", "budget_compliance": "compliant"},
+            {"schema_version": 2},
+        ):
+            loaded = self._read_raw_handoff("complete\nschema=2\n", "ok", meta)
+            self.assertEqual("unavailable", loaded.status)
+            self.assertIn(loaded.reason, r._STATIC_UNAVAILABLE_REASONS)
 
 
 if __name__ == "__main__":

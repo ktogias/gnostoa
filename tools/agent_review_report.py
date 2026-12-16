@@ -47,20 +47,6 @@ COVERAGES = frozenset({"unknown", "unverified", "verified"})
 BUDGET_COMPLIANCES = frozenset(
     {"compliant", "exceeded", "unknown", "unconfigured", "config_error"}
 )
-_SCHEMA_V2_FLAG = "schema=2"
-_SCHEMA_V2_KEYS = frozenset(
-    {
-        "schema_version",
-        "coverage",
-        "budget_exhausted",
-        "provider_complete",
-        "budget_compliance",
-        "reason",
-        "diagnostic",
-        "usage",
-        "budget",
-    }
-)
 # What a summary shows of a report.
 REPORT_BYTES = 65536
 # What the delivering job receives. Three UTF-8 bytes can carry one UTF-16 unit, so a
@@ -107,8 +93,9 @@ GENERIC_SECRET_PATTERNS: tuple[SecretPattern, ...] = (
     ),
     (
         re.compile(
-            r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
-            re.DOTALL,
+            r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----"
+            r"(?:(?!-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----)[\s\S]){0,16384}?"
+            r"-----END [A-Z ]{0,40}PRIVATE KEY-----",
         ),
         "private key",
     ),
@@ -341,9 +328,10 @@ def format_usage(
 
 
 def _bounded_render_diagnostic(text: str) -> str:
-    encoded = text.encode("utf-8")
+    escaped = "".join(_escaped(ch) for ch in text)
+    encoded = escaped.encode("utf-8")
     if len(encoded) <= _DIAGNOSTIC_RENDER_BYTES:
-        return text
+        return escaped
     truncated = encoded[:_DIAGNOSTIC_RENDER_BYTES].decode("utf-8", "ignore")
     return f"{truncated}\n[diagnostic truncated]"
 
@@ -454,6 +442,7 @@ def _incomplete_report(
     *,
     budget_compliance: str = "unconfigured",
     config_error: str | None = None,
+    secret_patterns: Sequence[SecretPattern] = (),
 ) -> AgentReport:
     diagnostic = result.diagnostic.strip()
     partial = result.partial_text.strip()
@@ -468,6 +457,9 @@ def _incomplete_report(
             budget_compliance,
         )
 
+    safe_diagnostic = (
+        _redact_and_escape(diagnostic, secret_patterns) if diagnostic else ""
+    )
     sections: list[str] = []
     if usage_line:
         sections.append(usage_line)
@@ -480,17 +472,17 @@ def _incomplete_report(
     )
     if coverage_note:
         sections.append(coverage_note)
-    if diagnostic:
+    if safe_diagnostic:
         sections.append(
-            f"Terminal diagnostic: {_bounded_render_diagnostic(diagnostic)}"
+            f"Terminal diagnostic: {_bounded_render_diagnostic(safe_diagnostic)}"
         )
     if partial and report and partial != report:
-        sections.append(f"Earlier assistant evidence (unverified):\n{partial}")
         sections.append(f"Terminal result:\n{report}")
+        sections.append(f"Earlier assistant evidence (unverified):\n{partial}")
     elif partial or report:
         sections.append(partial or report)
 
-    stored_diagnostic = diagnostic or (
+    stored_diagnostic = safe_diagnostic or (
         f"Configuration error: {config_error}" if config_error else ""
     )
     return AgentReport(
@@ -538,11 +530,14 @@ def evaluate_execution(
     budget: ExecutionBudget | None = None,
     *,
     config_error: str | None = None,
+    secret_patterns: Iterable[SecretPattern] = (),
 ) -> AgentReport:
     """Apply provider-neutral execution policy to a normalized ``ExecutionResult``."""
+    patterns = tuple(secret_patterns)
     effective_config_error = config_error
     if not effective_config_error and not _is_valid_positive_budget(budget):
         effective_config_error = "ExecutionBudget.max_turns must be a positive integer."
+    stored_budget = None if effective_config_error else budget
 
     usage_valid, sanitized_usage, usage_error = _sanitize_usage(result.usage)
     diagnostic = result.diagnostic.strip()
@@ -565,27 +560,26 @@ def evaluate_execution(
         usage_valid=usage_valid,
     )
 
-    usage_line = format_usage(
-        sanitized_usage,
-        None if effective_config_error else budget,
-    )
+    usage_line = format_usage(sanitized_usage, stored_budget)
 
     if not complete:
         return _incomplete_report(
             sanitized_result,
-            budget,
+            stored_budget,
             budget_exhausted,
             usage_line,
             budget_compliance=budget_compliance,
             config_error=effective_config_error,
+            secret_patterns=patterns,
         )
 
+    safe_diagnostic = _redact_and_escape(diagnostic, patterns) if diagnostic else ""
     if not sanitized_result.report_text.strip():
         return unavailable(
             "The reviewer produced no final text.",
             usage=sanitized_usage,
-            budget=budget,
-            diagnostic=diagnostic,
+            budget=stored_budget,
+            diagnostic=safe_diagnostic,
             budget_exhausted=False,
             provider_complete=True,
             budget_compliance=budget_compliance,
@@ -600,9 +594,9 @@ def evaluate_execution(
         body,
         False,
         usage=sanitized_usage,
-        budget=budget,
+        budget=stored_budget,
         coverage="unknown",
-        diagnostic=diagnostic,
+        diagnostic=safe_diagnostic,
         budget_exhausted=False,
         provider_complete=True,
         budget_compliance=budget_compliance,
@@ -810,6 +804,45 @@ def is_over_budget_provider_success(report: AgentReport) -> bool:
     )
 
 
+_PROVIDER_INCOMPLETE_DETAILS = {
+    "exceeded": (
+        "the execution did not\nmeet the configured execution budget and is not "
+        "admissible as a\ncomplete review. Coverage is unknown/unverified unless "
+        "independently\nestablished; treat the output below as advisory evidence only."
+    ),
+    "unknown": (
+        "budget compliance is\nunknown and the execution is not admissible as a "
+        "complete review.\nCoverage is unknown/unverified unless independently "
+        "established; treat\nthe output below as advisory evidence only."
+    ),
+    "config_error": (
+        "the execution budget\nconfiguration is invalid and the execution is not "
+        "admissible as a\ncomplete review. Coverage is unknown/unverified unless "
+        "independently\nestablished; treat the output below as advisory evidence only."
+    ),
+}
+_PROVIDER_INCOMPLETE_DEFAULT = (
+    "budget compliance\ncould not be verified (unknown or invalid budget "
+    "configuration),\nso the execution is not admissible as a complete review. "
+    "Coverage\nis unknown/unverified unless independently established; treat the\n"
+    "output below as advisory evidence only."
+)
+
+
+def _bounded_summary_text(
+    text: str,
+    secret_patterns: Sequence[SecretPattern],
+) -> str:
+    # Truncated *before* the block is built, so the cut can never land inside the
+    # closing fence and leave the rest of the summary inside an unterminated block.
+    redacted = _redact_and_escape(text, secret_patterns)
+    encoded = redacted.encode("utf-8")
+    if len(encoded) <= REPORT_BYTES:
+        return redacted
+    truncated = encoded[:REPORT_BYTES].decode("utf-8", "ignore")
+    return f"{truncated}\n\n[report truncated at {REPORT_BYTES} bytes]"
+
+
 def render_summary(
     report: AgentReport,
     *,
@@ -821,54 +854,20 @@ def render_summary(
     if report.status == "unavailable":
         if report.reason in _STATIC_UNAVAILABLE_REASONS:
             return f"## Review report unavailable\n\n{report.reason}\n"
-        safe_reason = _redact_and_escape(report.reason, patterns)
+        safe_reason = _bounded_summary_text(report.reason, patterns)
         return f"## Review report unavailable\n\n{neutralise(safe_reason)}\n"
-    text = _redact_and_escape(report.text, patterns)
-    # Truncated *before* the block is built, so the cut can never land inside the
-    # closing fence and leave the rest of the summary inside an unterminated block.
-    encoded = text.encode("utf-8")
-    if len(encoded) > REPORT_BYTES:
-        text = encoded[:REPORT_BYTES].decode("utf-8", "ignore")
-        text += f"\n\n[report truncated at {REPORT_BYTES} bytes]"
+    text = _bounded_summary_text(report.text, patterns)
     if report.status != "complete":
-        if is_over_budget_provider_success(report):
-            return (
-                "## Review incomplete\n\n"
-                "The reviewer declared a successful result, but the execution did not\n"
-                "meet the configured execution budget and is not admissible as a\n"
-                "complete review. Coverage is unknown/unverified unless independently\n"
-                "established; treat the output below as advisory evidence only.\n\n"
-                f"{neutralise(text)}\n"
-            )
-        if report.provider_complete is True and report.budget_compliance == "unknown":
-            return (
-                "## Review incomplete\n\n"
-                "The reviewer declared a successful result, but budget compliance is\n"
-                "unknown and the execution is not admissible as a complete review.\n"
-                "Coverage is unknown/unverified unless independently established; treat\n"
-                "the output below as advisory evidence only.\n\n"
-                f"{neutralise(text)}\n"
-            )
-        if (
-            report.provider_complete is True
-            and report.budget_compliance == "config_error"
-        ):
-            return (
-                "## Review incomplete\n\n"
-                "The reviewer declared a successful result, but the execution budget\n"
-                "configuration is invalid and the execution is not admissible as a\n"
-                "complete review. Coverage is unknown/unverified unless independently\n"
-                "established; treat the output below as advisory evidence only.\n\n"
-                f"{neutralise(text)}\n"
-            )
         if report.provider_complete is True:
+            key = (
+                "exceeded"
+                if is_over_budget_provider_success(report)
+                else report.budget_compliance
+            )
+            detail = _PROVIDER_INCOMPLETE_DETAILS.get(key, _PROVIDER_INCOMPLETE_DEFAULT)
             return (
                 "## Review incomplete\n\n"
-                "The reviewer declared a successful result, but budget compliance\n"
-                "could not be verified (unknown or invalid budget configuration),\n"
-                "so the execution is not admissible as a complete review. Coverage\n"
-                "is unknown/unverified unless independently established; treat the\n"
-                "output below as advisory evidence only.\n\n"
+                f"The reviewer declared a successful result, but {detail}\n\n"
                 f"{neutralise(text)}\n"
             )
         # The text is still shown -- it is the only evidence of what the run did -- but
