@@ -1970,7 +1970,7 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
             )
 
         self.assertIn(hdr, _render(rep))
-        self.assertLess(time.monotonic() - t0, 5.0)
+        self.assertLess(time.monotonic() - t0, 1.0)
         rsa_hdr = "-----BEGIN " + "RSA PRIVATE KEY-----"
         rsa_end = "-----END " + "RSA PRIVATE KEY-----"
         summary_mixed = _render(f"{hdr}\nx\n{rsa_hdr}\nMIIEOWIB\n{rsa_end}")
