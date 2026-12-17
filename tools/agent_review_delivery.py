@@ -199,7 +199,7 @@ def _widened(pattern: re.Pattern[str], skeleton: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _redacted(text: str, patterns: Iterable[SecretPattern]) -> tuple[str, int]:
+def redacted(text: str, patterns: Iterable[SecretPattern]) -> tuple[str, int]:
     """Return ``text`` with every credential shape redacted, and how many were.
 
     Matched on the text with invisible characters removed, then applied to the text as
@@ -235,7 +235,7 @@ def sanitise(
     ``secret_patterns`` are the adapters' credential shapes, used together with the
     generic ones.
     """
-    text, redacted = _redacted(text, (*GENERIC_SECRET_PATTERNS, *secret_patterns))
+    text, count = redacted(text, (*GENERIC_SECRET_PATTERNS, *secret_patterns))
     text = "".join(_escaped(character) for character in text)
     text = _MENTION.sub(_FULLWIDTH_AT, text)
     text = _BACKTICKS.sub(
@@ -245,7 +245,7 @@ def sanitise(
         ),
         text,
     )
-    return text, redacted
+    return text, count
 
 
 def _bounded(text: str) -> tuple[str, bool]:

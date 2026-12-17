@@ -92,7 +92,7 @@ GENERIC_SECRET_PATTERNS: tuple[SecretPattern, ...] = (
     (
         re.compile(
             r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----"
-            r"(?:[^-]|-(?!----BEGIN [A-Z ]{0,40}PRIVATE KEY-----)){0,16384}?"
+            r"(?:[^-]|-(?!----BEGIN [A-Z ]{0,40}PRIVATE KEY-----))*?"
             r"-----END [A-Z ]{0,40}PRIVATE KEY-----",
         ),
         "private key",
@@ -136,7 +136,7 @@ def _escaped(character: str) -> str:
 
 
 def _redacted(text: str, patterns: Iterable[SecretPattern]) -> tuple[str, int]:
-    from tools.agent_review_delivery import _redacted as delivery_redacted
+    from tools.agent_review_delivery import redacted as delivery_redacted
 
     return delivery_redacted(text, patterns)
 
@@ -211,6 +211,7 @@ def _valid_nonneg_cost(value: object) -> tuple[bool, float | None]:
 
 def _sanitize_usage(
     usage: ExecutionUsage | None,
+    secret_patterns: Sequence[SecretPattern] = (),
 ) -> tuple[bool, ExecutionUsage | None, str]:
     if usage is None:
         return True, None, ""
@@ -227,7 +228,7 @@ def _sanitize_usage(
     provider_status: str | None = None
     if usage.provider_status is not None:
         if isinstance(usage.provider_status, str):
-            provider_status = usage.provider_status
+            provider_status = _redact_and_escape(usage.provider_status, secret_patterns)
         else:
             valid = False
     sanitized = (
@@ -267,7 +268,10 @@ def _extract_usage_facts(
 
 
 def format_usage(
-    usage: ExecutionUsage | None, budget: ExecutionBudget | None = None
+    usage: ExecutionUsage | None,
+    budget: ExecutionBudget | None = None,
+    *,
+    secret_patterns: Iterable[SecretPattern] = (),
 ) -> str:
     """Render a concise human-readable usage summary from structured facts."""
     turns, configured_turns, cost_usd = _extract_usage_facts(usage, budget)
@@ -282,7 +286,9 @@ def format_usage(
         and isinstance(usage.provider_status, str)
         and usage.provider_status
     ):
-        parts.append(f"subtype={usage.provider_status}")
+        safe_status = _redact_and_escape(usage.provider_status, tuple(secret_patterns))
+        if safe_status:
+            parts.append(f"subtype={safe_status}")
     if cost_usd is not None:
         parts.append(f"cost_usd={cost_usd:.4f}")
     return "Execution usage: " + ", ".join(parts) + "." if parts else ""
@@ -431,6 +437,8 @@ def _incomplete_report(
     safe_diagnostic = (
         _redact_and_escape(diagnostic, secret_patterns) if diagnostic else ""
     )
+    safe_partial = _redact_and_escape(partial, secret_patterns) if partial else ""
+    safe_report = _redact_and_escape(report, secret_patterns) if report else ""
     sections = [s for s in (usage_line,) if s]
     if config_error:
         sections.append(f"Configuration error: {config_error}")
@@ -445,7 +453,7 @@ def _incomplete_report(
         sections.append(
             f"Terminal diagnostic: {_bounded_render_diagnostic(safe_diagnostic)}"
         )
-    _append_incomplete_text_sections(sections, partial, report)
+    _append_incomplete_text_sections(sections, safe_partial, safe_report)
 
     stored_diagnostic = safe_diagnostic or (
         f"Configuration error: {config_error}" if config_error else ""
@@ -504,7 +512,7 @@ def evaluate_execution(
         effective_config_error = "ExecutionBudget.max_turns must be a positive integer."
     stored_budget = None if effective_config_error else budget
 
-    usage_valid, sanitized_usage, usage_error = _sanitize_usage(result.usage)
+    usage_valid, sanitized_usage, usage_error = _sanitize_usage(result.usage, patterns)
     diagnostic = result.diagnostic.strip()
     if usage_error:
         diagnostic = f"{diagnostic}; {usage_error}" if diagnostic else usage_error
@@ -525,7 +533,7 @@ def evaluate_execution(
         usage_valid=usage_valid,
     )
 
-    usage_line = format_usage(sanitized_usage, stored_budget)
+    usage_line = format_usage(sanitized_usage, stored_budget, secret_patterns=patterns)
 
     if not complete:
         return _incomplete_report(
@@ -549,11 +557,8 @@ def evaluate_execution(
             provider_complete=True,
             budget_compliance=budget_compliance,
         )
-    body = (
-        f"{usage_line}\n\n{sanitized_result.report_text}"
-        if usage_line
-        else sanitized_result.report_text
-    )
+    safe_report_text = _redact_and_escape(sanitized_result.report_text, patterns)
+    body = f"{usage_line}\n\n{safe_report_text}" if usage_line else safe_report_text
     return AgentReport(
         "complete",
         body,

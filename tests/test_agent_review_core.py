@@ -21,6 +21,9 @@ import unittest
 from typing import Any
 from unittest import mock
 
+from tools import agent_review_delivery as d
+from tools import agent_review_report as r
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
 # The neutral core. Adapters (`*_github.py`, `*_claude_code.py`) are deliberately not
@@ -1781,116 +1784,90 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
 class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
     """Budget evaluation, v1 fail-closed handoff, and over-budget rendering."""
 
-    def test_format_usage_renders_configured_and_measured_fields(self) -> None:
-        from tools import agent_review_report as r
-
-        self.assertEqual("", r.format_usage(None, None))
-        self.assertEqual(
-            "Execution usage: configured_turns=12.",
-            r.format_usage(None, r.ExecutionBudget(12)),
-        )
-        self.assertEqual(
-            "Execution usage: turns=5/12, subtype=success, cost_usd=0.4200.",
-            r.format_usage(r.ExecutionUsage(5, 0.42, "success"), r.ExecutionBudget(12)),
-        )
-
-    def test_evaluate_execution_enforces_budget_and_classifies_outcomes(self) -> None:
-        from tools import agent_review_report as r
-
-        budget = r.ExecutionBudget(10)
-        ok = r.evaluate_execution(
-            r.ExecutionResult(
-                True, "All checks passed.", usage=r.ExecutionUsage(4, 0.1, "success")
-            ),
-            budget,
-        )
-        self.assertEqual(
-            ("complete", "compliant", False),
-            (ok.status, ok.budget_compliance, ok.budget_exhausted),
-        )
-        self.assertIn("Execution usage: turns=4/10", ok.text)
-
-        over = r.evaluate_execution(
-            r.ExecutionResult(
-                True,
-                "Looks good.",
-                "Checking files...",
-                "hit turn cap",
-                r.ExecutionUsage(11, 1.25, "success"),
-            ),
-            budget,
-        )
-        self.assertEqual(
-            ("incomplete", True, "exceeded", True),
-            (
-                over.status,
-                over.budget_exhausted,
-                over.budget_compliance,
-                r.is_over_budget_provider_success(over),
-            ),
-        )
-        self.assertIn("Earlier assistant evidence (unverified):", over.text)
-        self.assertIn("Terminal diagnostic: hit turn cap", over.text)
-
-        miss = r.evaluate_execution(r.ExecutionResult(True, "Done."), budget)
-        self.assertEqual(
-            ("incomplete", "unknown"), (miss.status, miss.budget_compliance)
-        )
-        bad = r.evaluate_execution(
-            r.ExecutionResult(True, "Done."), r.ExecutionBudget(0)
-        )
-        self.assertEqual(
-            ("incomplete", "config_error"), (bad.status, bad.budget_compliance)
-        )
-        self.assertIn("Configuration error:", bad.text)
-        empty = r.evaluate_execution(
-            r.ExecutionResult(False, budget_exhausted=True, usage=r.ExecutionUsage(10)),
-            budget,
-        )
-        self.assertEqual("incomplete", empty.status)
-        self.assertIn("exhausted its execution budget", empty.text)
-
-    def test_render_summary_marks_over_budget_provider_success_incomplete(self) -> None:
-        from tools import agent_review_report as r
-
-        over = r.AgentReport(
-            "incomplete",
-            "Looks fine.",
-            False,
-            usage=r.ExecutionUsage(11),
-            budget=r.ExecutionBudget(10),
-            budget_exhausted=True,
-            provider_complete=True,
-            budget_compliance="exceeded",
-        )
-        summary = r.render_summary(over, reviewer="Claude")
-        self.assertTrue(summary.startswith("## Review incomplete\n"))
-        self.assertIn("did not\nmeet the configured execution budget", summary)
-        self.assertIn("Looks fine.", summary)
-
     @staticmethod
     def _handoff_roundtrip(report_obj: Any) -> Any:
-        from tools import agent_review_report as r
-
         with tempfile.TemporaryDirectory() as tmp:
             hdir = pathlib.Path(tmp) / "h"
             r.write_handoff(report_obj, hdir)
             return r.read_handoff(hdir)
 
-    def test_evaluate_execution_rejects_invalid_turns_and_nonfinite_cost(self) -> None:
-        from tools import agent_review_report as r
+    @staticmethod
+    def _raw_v1(status: str, text: str) -> Any:
+        with tempfile.TemporaryDirectory() as tmp:
+            hdir = pathlib.Path(tmp) / "h"
+            hdir.mkdir()
+            (hdir / "status").write_text(status, encoding="utf-8")
+            (hdir / "report.txt").write_text(text, encoding="utf-8")
+            return r.read_handoff(hdir)
 
-        budget = r.ExecutionBudget(10)
-        invalid_turns: tuple[Any, ...] = (-1, -2, True, 2.5)
+    def test_format_usage_renders_configured_and_measured_fields(self) -> None:
+        b = r.ExecutionBudget(12)
+        self.assertEqual("", r.format_usage(None, None))
+        self.assertEqual(
+            "Execution usage: configured_turns=12.", r.format_usage(None, b)
+        )
+        got = r.format_usage(r.ExecutionUsage(5, 0.42, "success"), b)
+        self.assertEqual(
+            "Execution usage: turns=5/12, subtype=success, cost_usd=0.4200.", got
+        )
+
+    def test_evaluate_execution_enforces_budget_and_classifies_outcomes(self) -> None:
+        b, ev, res, u = (
+            r.ExecutionBudget(10),
+            r.evaluate_execution,
+            r.ExecutionResult,
+            r.ExecutionUsage,
+        )
+        ok = ev(res(True, "ok", usage=u(4, 0.1, "success")), b)
+        self.assertEqual(
+            ("complete", "compliant", False),
+            (ok.status, ok.budget_compliance, ok.budget_exhausted),
+        )
+        self.assertIn("Execution usage: turns=4/10", ok.text)
+        over = ev(
+            res(True, "Looks good.", "Checking...", "hit cap", u(11, 1.25, "success")),
+            b,
+        )
+        self.assertEqual(
+            ("incomplete", True, "exceeded"),
+            (over.status, over.budget_exhausted, over.budget_compliance),
+        )
+        self.assertTrue(r.is_over_budget_provider_success(over))
+        self.assertIn("Earlier assistant evidence (unverified):", over.text)
+        self.assertIn("Terminal diagnostic: hit cap", over.text)
+        miss = ev(res(True, "Done."), b)
+        self.assertEqual(
+            ("incomplete", "unknown"), (miss.status, miss.budget_compliance)
+        )
+        bad = ev(res(True, "Done."), r.ExecutionBudget(0))
+        self.assertEqual(
+            ("incomplete", "config_error"), (bad.status, bad.budget_compliance)
+        )
+        self.assertIn("Configuration error:", bad.text)
+        empty = ev(res(False, budget_exhausted=True, usage=u(10)), b)
+        self.assertEqual("incomplete", empty.status)
+        self.assertIn("exhausted its execution budget", empty.text)
+
+    def test_render_summary_marks_over_budget_provider_success_incomplete(self) -> None:
+        b, u = r.ExecutionBudget(10), r.ExecutionUsage(11)
+        over = r.AgentReport(
+            "incomplete", "ok", False, "", u, b, "unknown", "", True, True, "exceeded"
+        )
+        s = r.render_summary(over, reviewer="Claude")
+        self.assertTrue(s.startswith("## Review incomplete\n"))
+        self.assertIn("did not\nmeet the configured execution budget", s)
+        self.assertIn("ok", s)
+
+    def test_evaluate_execution_rejects_invalid_turns_and_nonfinite_cost(self) -> None:
+        b = r.ExecutionBudget(10)
+        bad_t: tuple[Any, ...] = (-1, -2, True, 2.5)
         usages: list[Any] = [
-            *(r.ExecutionUsage(t) for t in invalid_turns),
+            *(r.ExecutionUsage(t) for t in bad_t),
             *(r.ExecutionUsage(2, c) for c in (float("nan"), float("inf"), -0.5, True)),
         ]
-        for usage in usages:
-            with self.subTest(usage=usage):
-                ev = r.evaluate_execution(
-                    r.ExecutionResult(True, "ok", usage=usage), budget
-                )
+        for u in usages:
+            with self.subTest(usage=u):
+                ev = r.evaluate_execution(r.ExecutionResult(True, "ok", usage=u), b)
                 self.assertEqual("incomplete", ev.status)
                 self.assertNotEqual("compliant", ev.budget_compliance)
                 self.assertEqual("incomplete", self._handoff_roundtrip(ev).status)
@@ -1898,8 +1875,6 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
     def test_render_summary_distinguishes_unknown_and_config_error_provider_success(
         self,
     ) -> None:
-        from tools import agent_review_report as r
-
         for comp, phrase in (
             ("unknown", "budget compliance is\nunknown"),
             ("config_error", "execution budget\nconfiguration is invalid"),
@@ -1921,32 +1896,24 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
     def test_empty_output_under_configured_budget_with_missing_usage_is_incomplete(
         self,
     ) -> None:
-        from tools import agent_review_report as r
-
         ev = r.evaluate_execution(r.ExecutionResult(False), r.ExecutionBudget(10))
         self.assertEqual(("incomplete", "unknown"), (ev.status, ev.budget_compliance))
         self.assertIn("configured_turns=10", ev.text)
         self.assertIn("Coverage: unknown/unverified", ev.text)
 
     def test_single_budget_exceeded_check_without_dead_helper(self) -> None:
-        from tools import agent_review_report as r
-
         self.assertFalse(hasattr(r, "_exceeded_budget"))
-        b = r.ExecutionBudget(10)
-        by_turns = r.evaluate_execution(
-            r.ExecutionResult(True, "done", usage=r.ExecutionUsage(11)), b
-        )
-        by_flag = r.evaluate_execution(
-            r.ExecutionResult(False, "", "partial", budget_exhausted=True), b
-        )
-        for ev in (by_turns, by_flag):
+        b, res, u = r.ExecutionBudget(10), r.ExecutionResult, r.ExecutionUsage
+        for item in (
+            res(True, "done", usage=u(11)),
+            res(False, "", "partial", budget_exhausted=True),
+        ):
+            ev = r.evaluate_execution(item, b)
             self.assertEqual(
                 (True, "exceeded"), (ev.budget_exhausted, ev.budget_compliance)
             )
 
     def test_incomplete_compliant_run_includes_unknown_coverage_note(self) -> None:
-        from tools import agent_review_report as r
-
         ev = r.evaluate_execution(
             r.ExecutionResult(False, "partial", usage=r.ExecutionUsage(3)),
             r.ExecutionBudget(10),
@@ -1956,151 +1923,171 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
         self.assertIn("ended without provider completion", ev.text)
 
     def test_private_key_redaction_is_linear_without_redos(self) -> None:
-        from tools import agent_review_report as r
+        hdr, t0 = "-----BEGIN " + "PRIVATE KEY-----", time.monotonic()
 
-        hdr = "-----BEGIN " + "PRIVATE KEY-----"
-        rep = f"{hdr}\n" * 10_000
-        t0 = time.monotonic()
-
-        def _render(text: str) -> str:
+        def _render(txt: str) -> str:
             return r.render_summary(
-                r.AgentReport("complete", text, True),
+                r.AgentReport("complete", txt, True),
                 reviewer="Claude",
                 secret_patterns=r.GENERIC_SECRET_PATTERNS,
             )
 
-        self.assertIn(hdr, _render(rep))
+        self.assertIn(hdr, _render(f"{hdr}\n" * 10_000))
         self.assertLess(time.monotonic() - t0, 1.0)
-        rsa_hdr = "-----BEGIN " + "RSA PRIVATE KEY-----"
-        rsa_end = "-----END " + "RSA PRIVATE KEY-----"
-        summary_mixed = _render(f"{hdr}\nx\n{rsa_hdr}\nMIIEOWIB\n{rsa_end}")
-        self.assertNotIn("MIIEOWIB", summary_mixed)
-        self.assertIn("[redacted: private key]", summary_mixed)
+        rh, re_ = (
+            "-----BEGIN " + "RSA PRIVATE KEY-----",
+            "-----END " + "RSA PRIVATE KEY-----",
+        )
+        s = _render(f"{hdr}\nx\n{rh}\nMIIEOWIB\n{re_}")
+        self.assertNotIn("MIIEOWIB", s)
+        self.assertIn("[redacted: private key]", s)
 
     def test_diagnostic_with_lone_surrogate_is_escaped_without_crash(self) -> None:
-        from tools import agent_review_report as r
-
-        diag = f"err {chr(0xD800)} {'x' * 4100}"
         ev = r.evaluate_execution(
-            r.ExecutionResult(False, diagnostic=diag), r.ExecutionBudget(10)
+            r.ExecutionResult(False, diagnostic=f"err {chr(0xD800)} {'x' * 4100}"),
+            r.ExecutionBudget(10),
         )
-        summary = r.render_summary(ev, reviewer="Claude")
+        s = r.render_summary(ev, reviewer="Claude")
         self.assertEqual("incomplete", ev.status)
         self.assertIn("\\ud800", ev.text)
-        self.assertIn("\\ud800", summary)
-        self.assertIn("[diagnostic truncated]", summary)
+        self.assertIn("\\ud800", s)
+        self.assertIn("[diagnostic truncated]", s)
 
     def test_incomplete_diagnostic_redacts_secrets_before_cutoff(self) -> None:
-        from tools import agent_review_report as r
-
         body, tok = "MIIEOWIBAAKCAQEA" * 4, "custom_tok_" + "Z" * 24
         pat = (re.compile(r"custom_tok_[A-Za-z0-9]{20,}"), "custom token")
         hdr, end = "-----BEGIN " + "PRIVATE KEY-----", "-----END " + "PRIVATE KEY-----"
-        pem = f"{hdr}\n{body}\n{end}"
-        ev = r.evaluate_execution(
-            r.ExecutionResult(False, diagnostic=f"{'d' * 4050} {pem} {tok}"),
-            r.ExecutionBudget(10),
-            secret_patterns=(pat,),
+        res = r.ExecutionResult(
+            False, diagnostic=f"{'d' * 4050} {hdr}\n{body}\n{end} {tok}"
         )
+        ev = r.evaluate_execution(res, r.ExecutionBudget(10), secret_patterns=(pat,))
         with tempfile.TemporaryDirectory() as tmp:
             hdir = pathlib.Path(tmp) / "h"
             r.write_handoff(ev, hdir)
             htxt = (hdir / "report.txt").read_text(encoding="utf-8")
-        summary = r.render_summary(ev, reviewer="Claude", secret_patterns=(pat,))
-        for out in (ev.text, htxt, summary):
+        for out in (
+            ev.text,
+            htxt,
+            r.render_summary(ev, reviewer="Claude", secret_patterns=(pat,)),
+        ):
             self.assertNotIn(body, out)
             self.assertNotIn("Z" * 12, out)
             self.assertIn("[redacted: private key]", out)
             self.assertIn("[diagnostic truncated]", out)
 
     def test_incomplete_report_reserves_room_for_terminal_result(self) -> None:
-        from tools import agent_review_report as r
-
-        for size in (r.REPORT_BYTES, r.HANDOFF_BYTES):
-            res = r.ExecutionResult(
-                True, "CRITICAL_TERMINAL_FINDING", "n" * size, "", r.ExecutionUsage(11)
-            )
-            ev = r.evaluate_execution(res, r.ExecutionBudget(10))
+        b, u = r.ExecutionBudget(10), r.ExecutionUsage(11)
+        for sz in (r.REPORT_BYTES, r.HANDOFF_BYTES):
+            res = r.ExecutionResult(True, "CRITICAL_TERMINAL_FINDING", "n" * sz, "", u)
+            ev = r.evaluate_execution(res, b)
             handed = r.for_handoff(ev)
-            self.assertEqual(size == r.HANDOFF_BYTES, handed.cut)
+            self.assertEqual(sz == r.HANDOFF_BYTES, handed.cut)
             for out in (r.render_summary(ev, reviewer="Claude"), handed.text):
                 self.assertIn("Terminal result:", out)
                 self.assertIn("CRITICAL_TERMINAL_FINDING", out)
 
     def test_config_error_drops_invalid_budget_and_preserves_diagnostic(self) -> None:
-        from tools import agent_review_report as r
-
         for bad in (r.ExecutionBudget(0), r.ExecutionBudget(-1)):
             ev = r.evaluate_execution(r.ExecutionResult(True, "ok"), bad)
             self.assertEqual(
-                ("incomplete", "config_error", None),
-                (ev.status, ev.budget_compliance, ev.budget),
+                ("incomplete", "config_error"), (ev.status, ev.budget_compliance)
             )
+            self.assertIsNone(ev.budget)
             self.assertIn("Configuration error:", ev.text)
             self.assertIn("Configuration error:", ev.diagnostic)
             loaded = self._handoff_roundtrip(ev)
             self.assertEqual("incomplete", loaded.status)
             self.assertIn("Configuration error:", loaded.text)
 
-    @staticmethod
-    def _read_raw_handoff(status: str, text: str, meta: dict[str, Any] | str) -> Any:
-        from tools import agent_review_report as r
-
-        with tempfile.TemporaryDirectory() as tmp:
-            hdir = pathlib.Path(tmp) / "h"
-            hdir.mkdir()
-            (hdir / "status").write_text(status, encoding="utf-8")
-            (hdir / "report.txt").write_text(text, encoding="utf-8")
-            raw_meta = meta if isinstance(meta, str) else json.dumps(meta)
-            (hdir / "meta.json").write_text(raw_meta, encoding="utf-8")
-            return r.read_handoff(hdir)
-
-    def test_handoff_handles_deeply_nested_meta_json_as_unavailable(self) -> None:
-        from tools import agent_review_report as r
-
-        raw = "[" * 1200 + "]" * 1200
-        loaded = self._read_raw_handoff("complete\nschema=2\n", "ok", raw)
-        self.assertEqual("unavailable", loaded.status)
-        self.assertEqual(r._DEFAULT_UNAVAILABLE_REASON, loaded.reason)
-
     def test_read_handoff_and_render_summary_fence_untrusted_unavailable_reasons(
         self,
     ) -> None:
-        from tools import agent_review_report as r
-
         payload = "![leak](https://attacker.invalid/x) `@owner`"
-        loaded = self._read_raw_handoff(
-            "unavailable\n", "", {"schema_version": 2, "reason": payload}
-        )
+        loaded = self._raw_v1("unavailable\n", "")
         self.assertEqual("unavailable", loaded.status)
         self.assertTrue(loaded.reason.startswith("The review"))
-        self.assertNotIn("attacker.invalid", loaded.reason)
-        summary = r.render_summary(
-            r.AgentReport("unavailable", "", False, reason=payload), reviewer="Claude"
-        )
-        self.assertIn(f"```text\n{payload}\n```", summary)
-        self.assertNotIn("attacker.invalid", summary.split("```text\n", 1)[0])
-
-    def test_read_handoff_rejects_schema_v2_without_valid_metadata(self) -> None:
-
-        for meta in (
-            {"coverage": "unknown", "budget_compliance": "compliant"},
-            {"schema_version": 2},
-        ):
-            loaded = self._read_raw_handoff("complete\nschema=2\n", "ok", meta)
-            self.assertEqual("unavailable", loaded.status)
-            self.assertTrue(loaded.reason.startswith("The review"))
+        rep = r.AgentReport("unavailable", "", False, reason=payload)
+        s = r.render_summary(rep, reviewer="Claude")
+        self.assertIn(f"```text\n{payload}\n```", s)
+        self.assertNotIn("attacker.invalid", s.split("```text\n", 1)[0])
 
     def test_redact_and_escape_escapes_carriage_return(self) -> None:
-        from tools import agent_review_report as r
-
         payload = "line1\rOVERWRITE"
-        summary = r.render_summary(
+        s = r.render_summary(
             r.AgentReport("complete", payload, False), reviewer="Claude"
         )
-        for out in (r._redact_and_escape(payload), summary):
+        for out in (r._redact_and_escape(payload), s):
             self.assertNotIn("\r", out)
             self.assertIn("\\u000d", out)
+
+    def test_incomplete_and_complete_reports_escape_lone_surrogate_text_before_handoff(
+        self,
+    ) -> None:
+        b, u = r.ExecutionBudget(10), r.ExecutionUsage(2)
+        c1 = r.ExecutionResult(
+            False, f"term {chr(0xD800)}", f"part {chr(0xD800)}", usage=u
+        )
+        c2 = r.ExecutionResult(True, f"done {chr(0xD800)}", usage=u)
+        with tempfile.TemporaryDirectory() as tmp:
+            for i, item in enumerate((c1, c2)):
+                hdir = pathlib.Path(tmp) / f"h{i}"
+                r.write_handoff(r.evaluate_execution(item, b), hdir)
+                txt = (hdir / "report.txt").read_text(encoding="utf-8")
+                self.assertIn("\\ud800", txt)
+                self.assertNotIn(chr(0xD800), txt)
+
+    def test_v1_handoff_has_no_vacuous_schema_v2_tests(self) -> None:
+        for name in (
+            "_read_raw_handoff",
+            "test_handoff_handles_deeply_nested_meta_json_as_unavailable",
+            "test_read_handoff_rejects_schema_v2_without_valid_metadata",
+        ):
+            self.assertFalse(hasattr(self, name))
+        for st, txt in (("complete\nschema=2\n", "ok"), ("unavailable\n", "")):
+            loaded = self._raw_v1(st, txt)
+            self.assertEqual("unavailable", loaded.status)
+            self.assertEqual(r._DEFAULT_UNAVAILABLE_REASON, loaded.reason)
+            s = r.render_summary(loaded, reviewer="Claude")
+            self.assertIn("## Review report unavailable", s)
+
+    def test_report_uses_public_delivery_redacted_api(self) -> None:
+        src = (TOOLS / "agent_review_report.py").read_text(encoding="utf-8")
+        mod = "tools.agent_review_delivery"
+        names = {
+            a.name
+            for n in ast.walk(ast.parse(src))
+            if isinstance(n, ast.ImportFrom) and n.module == mod
+            for a in n.names
+        }
+        self.assertIn("redacted", names)
+        self.assertNotIn("_redacted", names)
+        got = d.redacted("AKIA" + "D" * 16, r.GENERIC_SECRET_PATTERNS)
+        self.assertEqual(("[redacted: AWS key id]", 1), got)
+
+    def test_bounded_summary_text_redacts_oversized_private_key_pem(self) -> None:
+        hdr, end = "-----BEGIN " + "PRIVATE KEY-----", "-----END " + "PRIVATE KEY-----"
+        pem, t0 = f"{hdr}\n{'M' * 200_000}\n{end}", time.monotonic()
+        bounded = r._bounded_summary_text(pem, ())
+        s = r.render_summary(r.AgentReport("complete", pem, False), reviewer="Claude")
+        self.assertLess(time.monotonic() - t0, 1.0)
+        for out in (bounded, s):
+            self.assertIn("[redacted: private key]", out)
+            self.assertNotIn("M" * 64, out)
+
+    def test_format_usage_and_evaluate_execution_sanitize_provider_status(self) -> None:
+        tok = "AKIA" + "D" * 16
+        usage = r.ExecutionUsage(turns=2, provider_status=f"err {chr(0xD800)} {tok}")
+        fmt = r.format_usage(usage, r.ExecutionBudget(10))
+        ev = r.evaluate_execution(
+            r.ExecutionResult(True, "ok", usage=usage), r.ExecutionBudget(10)
+        )
+        loaded = self._handoff_roundtrip(ev)
+        assert ev.usage is not None and ev.usage.provider_status is not None
+        for out in (fmt, ev.usage.provider_status, ev.text, loaded.text):
+            self.assertIn("[redacted: AWS key id]", out)
+            self.assertIn("\\ud800", out)
+            self.assertNotIn(tok, out)
+            self.assertNotIn(chr(0xD800), out)
 
 
 if __name__ == "__main__":
