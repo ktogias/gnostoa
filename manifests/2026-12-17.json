@@ -1,0 +1,145 @@
+{
+ "collector_sha256": "fe65b1988a2df5247d9356fa7ad2f761c7b1024e61148b89970580c62ad970f9",
+ "collector_version": "s689-1",
+ "data_through": "2026-12-17T00:19:45.000Z",
+ "day": "2026-12-17",
+ "dropped": {},
+ "dropped_ids": {},
+ "files": {
+  "telemetry/v1/2026/12/17/config_changes.jsonl": {
+   "bytes": 453,
+   "records": 1,
+   "sha256": "5cd3c59f2817cea2d89d4888c331132e2ce057d9979a6d5957248f843015497d"
+  },
+  "telemetry/v1/2026/12/17/decisions.jsonl": {
+   "bytes": 129980,
+   "records": 259,
+   "sha256": "31be63429c38f44e85914f8c9a3641e6017d6d4714ec0868fb2e24544ba81283"
+  },
+  "telemetry/v1/2026/12/17/deliveries.jsonl": {
+   "bytes": 2316,
+   "records": 2,
+   "sha256": "5038b2f26c0cb33621396b844450a6331d001accafd9e6058a9e92354d29a68d"
+  },
+  "telemetry/v1/2026/12/17/delivery.jsonl": {
+   "bytes": 33750,
+   "records": 41,
+   "sha256": "76a7289609cb07cd909007038a851b5b8f08ce1fced91ac690ae9a4d0391da24"
+  },
+  "telemetry/v1/2026/12/17/evaluations.jsonl": {
+   "bytes": 10347,
+   "records": 13,
+   "sha256": "6a36ef7c84684fa72e694defebbca695b1086ca4728adfb22362fd0f377e4199"
+  },
+  "telemetry/v1/2026/12/17/quota_readings.jsonl": {
+   "bytes": 3372,
+   "records": 4,
+   "sha256": "6bc296ba6c53b5a95c2870e9de72f87ad3ea83d18288f5e32c2a28e8fb30ed68"
+  },
+  "telemetry/v1/2026/12/17/snapshots.jsonl": {
+   "bytes": 17903,
+   "records": 8,
+   "sha256": "cd3dd72b8a8d0e398b769ee1f649c776e51564d75cb8fd654722e322048393cc"
+  },
+  "telemetry/v1/2026/12/17/tool_events.jsonl": {
+   "bytes": 773,
+   "records": 1,
+   "sha256": "671e8e582a041deea8a89a89952b74590f88b4340e52443c5b0f444d77088fc4"
+  }
+ },
+ "gate": {
+  "data_files_scanned": 329,
+  "files": 8,
+  "hits": 0,
+  "result": "PASS",
+  "scan_body_sha256": "a635c8a7d4dfe578c180e570997b15857176fa7c9caf1731741df313bc4490da",
+  "scanner_sha256": "00cdd2ed53d0465b6f607fd2736f5a7c608a470a33bedef7471816fb40271f85"
+ },
+ "records": {
+  "config_changes": 1,
+  "decisions": 259,
+  "deliveries": 2,
+  "delivery": 41,
+  "evaluations": 13,
+  "quota_readings": 4,
+  "snapshots": 8,
+  "tool_events": 1
+ },
+ "report_sha256": "e8251db9c5e34e10ecc5fca394127ee6a6d367d97227b9fa4c60db4de5b085ed",
+ "rollup": {
+  "kinds": {
+   "config_changes": {
+    "LEDGER_ROW": 1
+   },
+   "decisions": {
+    "AGY_SLOT": 1,
+    "BLOCKER": 2,
+    "CONVERGENCE_ROUTED": 9,
+    "CUSTODY": 1,
+    "DEPTH_TIER": 1,
+    "GRANT_SKIPPED": 2,
+    "IMPLEMENTER_GATE": 1,
+    "INGRESS_HELD": 41,
+    "INGRESS_RELEASED": 41,
+    "LANE_ROTATION": 1,
+    "MEASURED_TURN": 1,
+    "OBLIGATION_STALE": 4,
+    "PROFILE_FAILOVER": 2,
+    "PR_INVENTORY_REFRESH": 13,
+    "ROUTER_DISPATCH": 1,
+    "ROUTER_JOB": 4,
+    "SCHEDULE_GRANT": 1,
+    "SCHEDULE_GRANT_END": 1,
+    "SIGNAL": 132
+   },
+   "deliveries": {
+    "IMPLEMENTER_TURN": 2
+   },
+   "delivery": {
+    "DELIVERY_COMMENT": 1,
+    "DELIVERY_ITEM": 1,
+    "DELIVERY_REGISTER": 13,
+    "DELIVERY_ROUTE": 26
+   },
+   "evaluations": {
+    "BUDGET_MODEL": 1,
+    "ITEM_BUDGET": 2,
+    "MEASURE_ROW": 1,
+    "QUOTA_WEIGHT": 6,
+    "ROLE_SCORECARD": 1
+   },
+   "flow": {},
+   "quota_readings": {
+    "QUOTA_READING": 4
+   },
+   "snapshots": {
+    "LIMITS": 1,
+    "POLICY": 1,
+    "QUOTA": 1,
+    "ROLE_CONFIG": 4,
+    "RUNTIME": 1
+   },
+   "tool_events": {
+    "GOVERNOR": 1
+   },
+   "turns": {}
+  },
+  "roles": {
+   "implementer": {
+    "denials": 0,
+    "failed": 1,
+    "failed_tokens": 250020,
+    "launched": 1,
+    "loop_flags": 0,
+    "stops": 0,
+    "success": 0,
+    "tokens": 250020,
+    "tokens_per_useful": 250020,
+    "turns": 1,
+    "useful": 1
+   }
+  }
+ },
+ "schema_version": 1,
+ "total_records": 329
+}
