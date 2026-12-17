@@ -1812,12 +1812,8 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
         )
 
     def test_evaluate_execution_enforces_budget_and_classifies_outcomes(self) -> None:
-        b, ev, res, u = (
-            r.ExecutionBudget(10),
-            r.evaluate_execution,
-            r.ExecutionResult,
-            r.ExecutionUsage,
-        )
+        b, ev, res = r.ExecutionBudget(10), r.evaluate_execution, r.ExecutionResult
+        u = r.ExecutionUsage
         ok = ev(res(True, "ok", usage=u(4, 0.1, "success")), b)
         self.assertEqual(
             ("complete", "compliant", False),
@@ -1835,10 +1831,8 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
         self.assertTrue(r.is_over_budget_provider_success(over))
         self.assertIn("Earlier assistant evidence (unverified):", over.text)
         self.assertIn("Terminal diagnostic: hit cap", over.text)
-        miss = ev(res(True, "Done."), b)
-        self.assertEqual(
-            ("incomplete", "unknown"), (miss.status, miss.budget_compliance)
-        )
+        m = ev(res(True, "Done."), b)
+        self.assertEqual(("incomplete", "unknown"), (m.status, m.budget_compliance))
         bad = ev(res(True, "Done."), r.ExecutionBudget(0))
         self.assertEqual(
             ("incomplete", "config_error"), (bad.status, bad.budget_compliance)
@@ -1861,11 +1855,10 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
     def test_evaluate_execution_rejects_invalid_turns_and_nonfinite_cost(self) -> None:
         b = r.ExecutionBudget(10)
         bad_t: tuple[Any, ...] = (-1, -2, True, 2.5)
-        usages: list[Any] = [
+        for u in (
             *(r.ExecutionUsage(t) for t in bad_t),
             *(r.ExecutionUsage(2, c) for c in (float("nan"), float("inf"), -0.5, True)),
-        ]
-        for u in usages:
+        ):
             with self.subTest(usage=u):
                 ev = r.evaluate_execution(r.ExecutionResult(True, "ok", usage=u), b)
                 self.assertEqual("incomplete", ev.status)
@@ -1965,11 +1958,8 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
             hdir = pathlib.Path(tmp) / "h"
             r.write_handoff(ev, hdir)
             htxt = (hdir / "report.txt").read_text(encoding="utf-8")
-        for out in (
-            ev.text,
-            htxt,
-            r.render_summary(ev, reviewer="Claude", secret_patterns=(pat,)),
-        ):
+        summary = r.render_summary(ev, reviewer="Claude", secret_patterns=(pat,))
+        for out in (ev.text, htxt, summary):
             self.assertNotIn(body, out)
             self.assertNotIn("Z" * 12, out)
             self.assertIn("[redacted: private key]", out)
