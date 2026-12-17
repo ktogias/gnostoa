@@ -4,9 +4,9 @@ Decision 0100: provider- and agent-neutral. An agent adapter translates whatever
 agent produced into an ``ExecutionResult`` (or ``AgentReport`` directly); the neutral
 core owns budget validation and completion classification (``evaluate_execution``),
 structured execution facts on ``AgentReport`` (``usage``, ``budget``, ``coverage``,
-``diagnostic``, ``budget_exhausted``, ``provider_complete``), bounding, atomic
-``meta.json`` handoff persistence, and summary rendering. Everything after adapter
-translation is the same for every agent and every provider.
+``diagnostic``, ``budget_exhausted``, ``provider_complete``), bounding, atomic v1
+(``report.txt`` and ``status``; ``meta.json`` deferred to #540) handoff
+persistence, and summary rendering. Everything after adapter translation is the same.
 
 **The summary is literal text.** A summary is public and renders Markdown, including
 images, so a report that echoes attacker-supplied text could carry
@@ -55,8 +55,6 @@ REPORT_BYTES = 65536
 HANDOFF_BYTES = 192 * 1024
 _HANDOFF_READ_BYTES = 256 * 1024
 _DIAGNOSTIC_RENDER_BYTES = 4096
-_DIAGNOSTIC_META_BYTES = 16384
-_PROVIDER_STATUS_META_BYTES = 4096
 _MIN_FENCE = 3
 _BACKTICK_RUN = re.compile(r"`+")
 # What a credential is made of, for running a match on to the end of its word.

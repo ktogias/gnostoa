@@ -1779,7 +1779,7 @@ class GitHubClaudeCompositionTests(unittest.TestCase):
 
 
 class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
-    """Budget evaluation, schema=2 handoff metadata, and over-budget rendering."""
+    """Budget evaluation, v1 fail-closed handoff, and over-budget rendering."""
 
     def test_format_usage_renders_configured_and_measured_fields(self) -> None:
         from tools import agent_review_report as r
@@ -2030,19 +2030,20 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
     def test_config_error_drops_invalid_budget_and_preserves_diagnostic(self) -> None:
         from tools import agent_review_report as r
 
-        ev = r.evaluate_execution(r.ExecutionResult(True, "ok"), r.ExecutionBudget(0))
-        self.assertEqual(
-            ("incomplete", "config_error", None),
-            (ev.status, ev.budget_compliance, ev.budget),
-        )
-        self.assertIn("Configuration error:", ev.text)
-        self.assertIn("Configuration error:", ev.diagnostic)
-        loaded = self._handoff_roundtrip(ev)
-        self.assertEqual("incomplete", loaded.status)
-        self.assertIn("Configuration error:", loaded.text)
+        for bad in (r.ExecutionBudget(0), r.ExecutionBudget(-1)):
+            ev = r.evaluate_execution(r.ExecutionResult(True, "ok"), bad)
+            self.assertEqual(
+                ("incomplete", "config_error", None),
+                (ev.status, ev.budget_compliance, ev.budget),
+            )
+            self.assertIn("Configuration error:", ev.text)
+            self.assertIn("Configuration error:", ev.diagnostic)
+            loaded = self._handoff_roundtrip(ev)
+            self.assertEqual("incomplete", loaded.status)
+            self.assertIn("Configuration error:", loaded.text)
 
     @staticmethod
-    def _read_raw_handoff(status: str, text: str, meta: dict[str, Any]) -> Any:
+    def _read_raw_handoff(status: str, text: str, meta: dict[str, Any] | str) -> Any:
         from tools import agent_review_report as r
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -2050,8 +2051,17 @@ class ReviewBudgetAndHandoffSchemaTests(unittest.TestCase):
             hdir.mkdir()
             (hdir / "status").write_text(status, encoding="utf-8")
             (hdir / "report.txt").write_text(text, encoding="utf-8")
-            (hdir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+            raw_meta = meta if isinstance(meta, str) else json.dumps(meta)
+            (hdir / "meta.json").write_text(raw_meta, encoding="utf-8")
             return r.read_handoff(hdir)
+
+    def test_handoff_handles_deeply_nested_meta_json_as_unavailable(self) -> None:
+        from tools import agent_review_report as r
+
+        raw = "[" * 1200 + "]" * 1200
+        loaded = self._read_raw_handoff("complete\nschema=2\n", "ok", raw)
+        self.assertEqual("unavailable", loaded.status)
+        self.assertEqual(r._DEFAULT_UNAVAILABLE_REASON, loaded.reason)
 
     def test_read_handoff_and_render_summary_fence_untrusted_unavailable_reasons(
         self,
