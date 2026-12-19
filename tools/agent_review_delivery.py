@@ -53,6 +53,7 @@ _BACKTICKS = re.compile(f"`{{{_LONGEST_BACKTICK_RUN + 1},}}")
 _MENTION = re.compile(r"@(?=[A-Za-z0-9])")
 # What a credential is made of, for running a match on to the end of its word.
 _TOKEN_CHARACTER = re.compile(r"[A-Za-z0-9_-]")
+_NON_PLAIN_ASCII_RE = re.compile(r"[^\x20-\x7e\n\t]")
 # What counts as invisible is decided by category, not by a list: an enumerated class
 # missed tag characters, the soft hyphen and others, and a token split by one survived
 # redaction (a review finding on #353). Every control, format, surrogate, private-use and
@@ -199,16 +200,24 @@ def _widened(pattern: re.Pattern[str], skeleton: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _redacted(text: str, patterns: Iterable[SecretPattern]) -> tuple[str, int]:
+def redacted(text: str, patterns: Iterable[SecretPattern]) -> tuple[str, int]:
     """Return ``text`` with every credential shape redacted, and how many were.
 
     Matched on the text with invisible characters removed, then applied to the text as
     written, so a token split by one is still redacted rather than escaped into view.
     """
-    kept = [index for index, character in enumerate(text) if not _invisible(character)]
-    skeleton = "".join(text[index] for index in kept)
+    kept = (
+        None
+        if not _NON_PLAIN_ASCII_RE.search(text)
+        else [index for index, ch in enumerate(text) if not _invisible(ch)]
+    )
+    skeleton = text if kept is None else "".join(text[index] for index in kept)
     spans = sorted(
-        (kept[start], kept[end - 1] + 1, kind)
+        (
+            start if kept is None else kept[start],
+            end if kept is None else kept[end - 1] + 1,
+            kind,
+        )
         for pattern, kind in patterns
         for start, end in _widened(pattern, skeleton)
     )
@@ -235,7 +244,7 @@ def sanitise(
     ``secret_patterns`` are the adapters' credential shapes, used together with the
     generic ones.
     """
-    text, redacted = _redacted(text, (*GENERIC_SECRET_PATTERNS, *secret_patterns))
+    text, count = redacted(text, (*GENERIC_SECRET_PATTERNS, *secret_patterns))
     text = "".join(_escaped(character) for character in text)
     text = _MENTION.sub(_FULLWIDTH_AT, text)
     text = _BACKTICKS.sub(
@@ -245,7 +254,7 @@ def sanitise(
         ),
         text,
     )
-    return text, redacted
+    return text, count
 
 
 def _bounded(text: str) -> tuple[str, bool]:
