@@ -1,0 +1,99 @@
+{
+ "collector_sha256": "fe65b1988a2df5247d9356fa7ad2f761c7b1024e61148b89970580c62ad970f9",
+ "collector_version": "s689-1",
+ "data_through": "2026-12-19T00:19:52.000Z",
+ "day": "2026-12-19",
+ "dropped": {},
+ "dropped_ids": {},
+ "files": {
+  "telemetry/v1/2026/12/19/decisions.jsonl": {
+   "bytes": 185999,
+   "records": 350,
+   "sha256": "1e945640eeb14ad188937e4c5e7cd5ff7d1d16141da22f57bf250b9c31ddd9a2"
+  },
+  "telemetry/v1/2026/12/19/deliveries.jsonl": {
+   "bytes": 4602,
+   "records": 4,
+   "sha256": "3a751049ddb57a45c8e9092ef27396868f64ac08dfa3cd3abb895e9ffd9a1ebb"
+  },
+  "telemetry/v1/2026/12/19/delivery.jsonl": {
+   "bytes": 28734,
+   "records": 35,
+   "sha256": "b613b6bf97b2cea2fa8a368a4d16176444c61f77dd9ae22772f2706a14a7776a"
+  },
+  "telemetry/v1/2026/12/19/evaluations.jsonl": {
+   "bytes": 9179,
+   "records": 11,
+   "sha256": "f39828b6a3b4f430a6e61a0d4b47a381cd590027941e508739361d8d5713ecb3"
+  },
+  "telemetry/v1/2026/12/19/snapshots.jsonl": {
+   "bytes": 16928,
+   "records": 7,
+   "sha256": "34a940e21d55f4eacaa35766b81873134a4d0069d0dbbb886cef6a0c1676255b"
+  }
+ },
+ "gate": {
+  "data_files_scanned": 346,
+  "files": 5,
+  "hits": 0,
+  "result": "PASS",
+  "scan_body_sha256": "a635c8a7d4dfe578c180e570997b15857176fa7c9caf1731741df313bc4490da",
+  "scanner_sha256": "00cdd2ed53d0465b6f607fd2736f5a7c608a470a33bedef7471816fb40271f85"
+ },
+ "records": {
+  "decisions": 350,
+  "deliveries": 4,
+  "delivery": 35,
+  "evaluations": 11,
+  "snapshots": 7
+ },
+ "report_sha256": "e8251db9c5e34e10ecc5fca394127ee6a6d367d97227b9fa4c60db4de5b085ed",
+ "rollup": {
+  "kinds": {
+   "config_changes": {},
+   "decisions": {
+    "BLOCKER": 3,
+    "CUSTODY": 4,
+    "DEPTH_TIER": 3,
+    "IMPLEMENTER_GATE": 2,
+    "INGRESS_HELD": 119,
+    "INGRESS_RELEASED": 118,
+    "OBLIGATION_STALE": 5,
+    "PROFILE_FAILOVER": 2,
+    "PR_INVENTORY_REFRESH": 12,
+    "ROUTER_DISPATCH": 3,
+    "ROUTER_JOB": 6,
+    "ROUTING": 1,
+    "SAFEGUARD": 1,
+    "SIGNAL": 70
+   },
+   "deliveries": {
+    "IMPLEMENTER_TURN": 3
+   },
+   "delivery": {
+    "DELIVERY_COMMENT": 1,
+    "DELIVERY_ITEM": 1,
+    "DELIVERY_REGISTER": 11,
+    "DELIVERY_ROUTE": 22
+   },
+   "evaluations": {
+    "ITEM_BUDGET": 2,
+    "QUOTA_WEIGHT": 6,
+    "ROLE_SCORECARD": 1
+   },
+   "flow": {},
+   "quota_readings": {},
+   "snapshots": {
+    "LIMITS": 1,
+    "POLICY": 1,
+    "ROLE_CONFIG": 4,
+    "RUNTIME": 1
+   },
+   "tool_events": {},
+   "turns": {}
+  },
+  "roles": {}
+ },
+ "schema_version": 1,
+ "total_records": 407
+}
